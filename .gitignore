@@ -1,0 +1,10 @@
+build/
+build-*/
+obj-*/
+debian/.debhelper/
+debian/vox/
+debian/files
+debian/*.log
+debian/*.substvars
+debian/debhelper-build-stamp
+*.user

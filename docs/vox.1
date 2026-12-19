@@ -1,0 +1,44 @@
+.TH VOX 1 "dezembro de 2026" "Vox 0.1.0" "Perspicio OS"
+.SH NOME
+vox \- terminal do Perspicio OS
+.SH SINOPSE
+.B vox
+[\fB\-\-working\-directory\fR \fIpasta\fR]
+[\fB\-T\fR \fItítulo\fR]
+[\fB\-\-hold\fR]
+[\fB\-e\fR \fIcomando\fR [\fIargumentos\fR...]]
+.SH DESCRIÇÃO
+O \fBvox\fR é o emulador de terminal do Perspicio OS. Abre o shell do usuário (Bash, Zsh,
+Fish...) num pseudoterminal, com abas, pesquisa e o visual do Perspicio UI.
+.SH OPÇÕES
+.TP
+.BR \-w ", " \-\-working\-directory " " \fIpasta\fR
+Abre o terminal nesta pasta. Também aceita \fB\-\-workdir\fR.
+.TP
+.BR \-e " " \fIcomando\fR " [" \fIargumentos\fR "...]"
+Executa o comando em vez do shell. Tudo o que vem depois de \fB\-e\fR pertence ao comando.
+A aba fecha quando o comando termina.
+.TP
+.BR \-T ", " \-\-title " " \fItítulo\fR
+Título da aba.
+.TP
+.B \-\-hold
+Mantém a aba aberta depois que o comando termina.
+.TP
+.B \-\-allow\-root
+Permite abrir o Vox como administrador. Não recomendado.
+.TP
+.BR \-h ", " \-\-help
+Mostra a ajuda.
+.TP
+.BR \-v ", " \-\-version
+Mostra a versão.
+.SH ARQUIVOS
+.TP
+.I ~/.config/Perspicio/Vox.conf
+Preferências (respeita \fB$XDG_CONFIG_HOME\fR).
+.SH PRIVACIDADE
+O Vox não faz conexões de rede, não coleta dados e não guarda os comandos digitados. O
+histórico de comandos é o do próprio shell.
+.SH LICENÇA
+MIT. Copyright (c) 2026 Perspicio OS.

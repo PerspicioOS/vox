@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026 Perspicio OS -->
+<component type="desktop-application">
+  <id>org.perspicioos.vox</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Vox</name>
+  <summary>Terminal of Perspicio OS</summary>
+  <summary xml:lang="pt-BR">Terminal do Perspicio OS</summary>
+  <developer id="org.perspicioos">
+    <name>Perspicio OS</name>
+  </developer>
+  <description>
+    <p>
+      Vox is a light, modern terminal emulator with the Liquid Glass look of Perspicio OS.
+      It works with the shells already installed (Bash, Zsh, Fish) and runs full-screen
+      programs such as nano, vim, htop, less, tmux and SSH.
+    </p>
+    <p xml:lang="pt-BR">
+      O Vox é um terminal leve e moderno, com o visual Liquid Glass do Perspicio OS.
+      Funciona com os shells já instalados (Bash, Zsh, Fish) e com programas de tela cheia
+      como nano, vim, htop, less, tmux e SSH.
+    </p>
+    <ul>
+      <li>Tabs, search, light and dark themes</li>
+      <li xml:lang="pt-BR">Abas, pesquisa, tema claro e escuro</li>
+      <li>16, 256 and true color, Unicode</li>
+      <li xml:lang="pt-BR">16, 256 cores e cor real (true color), Unicode</li>
+      <li>No telemetry, no tracking, works offline</li>
+      <li xml:lang="pt-BR">Sem telemetria, sem rastreamento, funciona sem internet</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">vox.desktop</launchable>
+  <url type="homepage">https://github.com/PerspicioOS/vox</url>
+  <url type="vcs-browser">https://github.com/PerspicioOS/vox</url>
+  <provides>
+    <binary>vox</binary>
+  </provides>
+  <categories>
+    <category>System</category>
+    <category>TerminalEmulator</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-19">
+      <description>
+        <p>First version.</p>
+        <p xml:lang="pt-BR">Primeira versão.</p>
+      </description>
+    </release>
+  </releases>
+</component>

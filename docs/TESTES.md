@@ -1,0 +1,105 @@
+# Relatório de testes — Vox 0.1.0
+
+Data: 19/12/2026. Só está marcado como aprovado o que foi **executado de verdade**.
+
+## Ambiente usado
+
+| Item | Usado nos testes | Alvo (Perspicio OS) |
+|---|---|---|
+| Sistema | Ubuntu 24.04 (contêiner de desenvolvimento, kernel 6.18) | Debian 13 |
+| Qt | 6.8.4 (conda-forge; o Ubuntu 24.04 só tem Qt 6.4) | 6.8.2 |
+| libvterm | 0.3.3 | 0.3.3-3 |
+| Perspicio UI | 0.1.0 compilado do repositório (testes da própria biblioteca: 2/2 aprovados), **sem desfoque** (sem KF6WindowSystem) | 0.1.0 com desfoque |
+| Tela | Xvfb 1280×800 (X11) + xcompmgr (transparência), **sem gerenciador de janelas**, renderização por software | KDE Plasma (KWin), Wayland e X11 |
+| Usuário | comum (`ana`), sem root | — |
+| Shells e programas | bash 5.2.21, zsh 5.9, fish 3.7.0, vim 9.1, nano 7.2, htop 3.3.0, top, less 590, tmux 3.4, sudo 1.9.15, OpenSSH 9.6 (só cliente) | — |
+
+Os testes de interface foram feitos com `xdotool` (teclado e mouse de verdade no X) e capturas de
+tela. Capturas em `docs/images/`.
+
+## Testes automáticos (QtTest) — `ctest` na pasta de compilação
+
+**62 casos aprovados, 0 falhas** (também repetidos 3 vezes seguidas sem falha).
+
+| Suíte | Casos | Cobre |
+|---|---|---|
+| `tst_emulator` | 20 | UTF-8 (inclusive cortado entre leituras), 16/256 cores e RGB, atributos, caracteres largos e combinados, histórico com limite e linhas globais, histórico desligado, tela alternativa preservando o histórico, cursor pedido pelo programa e restaurado, título sem caracteres de controle, OSC 7, OSC 52 (escrita pede autorização, leitura negada), respostas a consultas do terminal, reflow ao redimensionar, extração de texto com quebras, pesquisa, "limpar tela" sem falar com o programa, desempenho (20 000 linhas em ~150 ms) |
+| `tst_input` | 17 | Ctrl+C/D/Z/L/R/W/Q chegam ao programa, letras, ç, teclas mortas compostas, Alt, Enter, Backspace, Tab, Shift+Tab, Esc, setas (com Ctrl), F1/F5, Page Up, modo de cursor da aplicação, modificadores sozinhos, colagem protegida (bracketed paste), análise da colagem (várias linhas, ESC escondido, tabulação) |
+| `tst_pty` | 11 | Início sem shell intermediário (argumentos com `;`, `$()` e aspas não são interpretados), falha ao iniciar, código de saída, tamanho e SIGWINCH, pasta com espaço, `&`, aspas, `$(id)`, ç e 日本, UTF-8 ida e volta, Ctrl+C pelo terminal, detecção do programa em primeiro plano e da pasta atual, fechar a aba sem deixar processos (nem zumbis), nenhum descritor do Vox vaza para o shell |
+| `tst_settings` | 14 | Padrões, limites (opacidade mínima de 74%, histórico máximo), persistência, validação de atalhos (recusa Ctrl+letra, Alt+letra, tecla sozinha, repetidos), troca e restauração dos atalhos |
+
+## Testes da lista (manuais, no ambiente acima)
+
+| Teste | Resultado | Observação |
+|---|---|---|
+| Compilação | ✅ | Debug e Release; `-Wall -Wextra` sem avisos; `qmllint`: 1 aviso de estilo (acesso a id em componente embutido) |
+| Instalação | ⚠️ parcial | `cmake --install` num diretório de teste: binário, .desktop, AppStream, ícones (SVG + 8 PNG) e manual nos lugares certos. **O .deb não foi gerado** (veja limitações) |
+| .desktop e AppStream | ✅ | `desktop-file-validate` e `appstreamcli validate` sem erros |
+| Inicialização | ✅ | Janela visível em ~130 ms (Release) |
+| Carregamento do Perspicio UI | ✅ | Janela, barra, menus, diálogos, Toast, Sidebar, seletor e campos |
+| Execução de comandos | ✅ | |
+| Bash, Zsh, Fish | ✅ | Os três como shell da aba (`-e zsh`, `-e fish`); cores e realce do fish corretos |
+| Aplicativos interativos | ✅ | vim (realce, números, tela alternativa), nano, top, htop, less (com busca), tmux (painéis divididos), sudo (pede a senha sem mostrar) |
+| SSH | ⚠️ parcial | O cliente roda e mostra erros e avisos normalmente; **não havia servidor SSH** para uma sessão completa |
+| Cores ANSI e True Color | ✅ | 16, 256 e degradê RGB; negrito, itálico, sublinhado, riscado, reverso |
+| Unicode | ✅ | Acentos, CJK (largura dupla), combinação, emoji (monocromático com a fonte do ambiente), linhas de caixa desenhadas sem falhas |
+| Redimensionamento | ✅ | `stty size` e `tput` corretos; reflow; tmux reorganiza |
+| Histórico de saída | ✅ | Roda do mouse, Shift+Page Up, indicador de rolagem, limite de linhas |
+| Múltiplas abas | ✅ | Criar, alternar (Ctrl+Page Up/Down), fechar, renomear (clique duplo), reordenar (arrastar), nova aba na pasta da aba atual |
+| Múltiplas janelas | ✅ | Ctrl+Shift+N; um só processo; fechar uma não afeta a outra |
+| Encerramento de sessões | ✅ | Confirmação com programa rodando (aba e janela); depois de fechar, nenhum processo do usuário nem zumbi |
+| Copiar e colar | ✅ | Seleção com o mouse, palavra e linha, Ctrl+Shift+C/V, seleção primária (botão do meio), confirmação de várias linhas, remoção de caracteres de controle, colagem protegida no bash |
+| OSC 52 (área de transferência) | ✅ | Pergunta antes; "Permitir" copia, "Bloquear" não |
+| Atalhos de teclado | ✅ | Todos da tabela, exceto F11 (abaixo); gravação de atalho nas configurações, recusa de Ctrl+T |
+| Tela cheia (F11) | ⚠️ não verificável | Sem gerenciador de janelas, o X ignora o pedido de tela cheia. Mesmo código do Iris (`showFullScreen`) |
+| Mouse nos programas | ✅ | Cliques, botão direito e roda chegam ao programa no modo SGR |
+| Pesquisa | ✅ | Destaque de todas as ocorrências e da atual, para cima e para baixo, "Nada encontrado" |
+| Configurações | ✅ | As três páginas; todas as opções gravam e valem na hora |
+| Persistência de preferências | ✅ | `~/.config/Perspicio/Vox.conf` (respeita `$XDG_CONFIG_HOME`) |
+| Temas claro e escuro | ✅ | Claro, escuro, "igual ao sistema"; Solarized escuro troca o tema da janela junto |
+| Transparência | ✅ | Com compositor (xcompmgr), 74% a 100% |
+| Desfoque | ❌ não testado | Depende do KWin; não existe neste ambiente |
+| X11 | ✅ | Xvfb |
+| Wayland | ❌ não testado | Não havia compositor Wayland. O Vox não usa nada específico de X11; mover/redimensionar e desfoque são do Perspicio UI, já usado no Fine e no Iris no Wayland |
+| Abertura em pasta específica | ✅ | `--working-directory` e pasta herdada (caminho usado pelo Fine via `x-terminal-emulator`) |
+| Caminhos com caracteres especiais | ✅ | `Pasta com espaço & 'aspas' $(id) ção 日本` |
+| `-e`, `-T`, `--hold`, `--help`, `--version` | ✅ | Argumentos com espaços preservados; comando inexistente mostra erro na aba; ajuda e versão sem tela |
+| Recusa como root | ✅ | Mensagem e saída com código 1; `--allow-root` libera |
+| Grandes volumes de saída | ✅ | `seq 1 2000000` em 9,0 s e 40 MB de texto em 5,0 s (com interface); a janela continua respondendo e **Ctrl+C interrompe em menos de 0,3 s** |
+| Consumo de memória | ✅ | ~66 MB com 1 aba, ~73 MB com 3 abas, +2 MB com 10 000 linhas de histórico; volta a ~69 MB ao fechar abas (Release, renderização por software) |
+| Encerramento e limpeza de processos | ✅ | Ver "Encerramento de sessões" e `tst_pty` |
+| Teclas mortas / método de entrada (teclado ABNT2) | ⚠️ parcial | Coberto no teste automático (texto já composto); não deu para simular um método de entrada no Xvfb |
+
+## Limitações do ambiente de desenvolvimento
+
+1. **Sem Debian 13**: o servidor de pacotes do Debian não estava acessível daqui e o Ubuntu 24.04
+   tem Qt 6.4 (o Vox, como o Fine e o Iris, exige 6.7). Por isso o `vox_0.1.0_amd64.deb` **não
+   foi gerado**: o `build-deb.sh` precisa rodar no seu notebook com Debian 13. Os arquivos de
+   empacotamento foram revisados à mão; o `debian/rules` roda os testes automáticos durante a
+   geração do pacote.
+2. **Sem KDE Plasma/KWin**: desfoque, sombra, decoração e escolha do terminal padrão nas
+   Configurações do sistema não foram vistos funcionando.
+3. **Sem Wayland**.
+4. **Sem gerenciador de janelas**: tela cheia e ativação de janelas não verificáveis.
+5. **Renderização por software**: números de memória e velocidade vão mudar com OpenGL no notebook.
+6. Variáveis do ambiente de teste vazaram para o shell numa primeira rodada
+   (`LD_LIBRARY_PATH` do Qt de desenvolvimento) e fizeram o htop falhar; sem a variável, o htop
+   funcionou. No Debian isso não acontece.
+
+## Limitações conhecidas do Vox 0.1.0
+
+- Saídas gigantes com linhas muito curtas são mais lentas que no Konsole (limite da libvterm, veja
+  `docs/MOTOR.md`). A interface continua respondendo.
+- Sem imagens no terminal (sixel), sem links clicáveis (OSC 8), sem texto "fraco" (SGR 2).
+- Emoji aparecem com a fonte de emoji do sistema, um a um (sem ligaduras de emoji compostos).
+- "Desfoque desligado" deixa o fundo a 95% em vez de cancelar o desfoque (falta uma opção no
+  Perspicio UI; veja `docs/PERSPICIO-UI.md`).
+- `vox -e "a; b"` (num argumento só) não executa dois comandos: o Vox nunca usa shell para
+  interpretar `-e`. Use `vox -e bash -c "a; b"`.
+- Textos fixos do Qt na ajuda da linha de comando (`Usage`, `Options`) aparecem em inglês se as
+  traduções do Qt não estiverem instaladas.
+- Interface só em português nesta versão (os textos já usam `qsTr`, prontos para tradução).
+- Cada `vox` chamado de fora (menu, Fine) abre um processo novo; dentro do Vox, "Nova janela"
+  usa o mesmo processo.
+- Programas iniciados com `nohup`/`disown` continuam rodando depois de fechar a aba (de propósito,
+  como em qualquer terminal); no Bash, os outros jobs em segundo plano recebem SIGHUP.

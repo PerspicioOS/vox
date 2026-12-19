@@ -1,0 +1,23 @@
+vox (0.1.0) unstable; urgency=medium
+
+  * Primeira versão do Vox, o terminal do Perspicio OS.
+  * Emulação com a libvterm (MIT): ANSI/VT, 16 e 256 cores, cor real, UTF-8
+    e Unicode (caracteres largos e combinados), tela alternativa, histórico,
+    mouse, colagem protegida (bracketed paste) e redimensionamento com
+    reorganização das linhas.
+  * Processo do shell num pseudoterminal próprio por aba (fork + exec, sem
+    shell intermediário); encerramento com SIGHUP e recolhimento dos
+    processos.
+  * Interface com o Perspicio UI 0.1: janela Liquid Glass, barra compacta com
+    título dinâmico, abas que só aparecem com duas ou mais, menu principal,
+    menu de contexto, pesquisa, configurações e "Sobre o Vox".
+  * Segurança: confirmação ao colar várias linhas ou caracteres de controle,
+    escrita na área de transferência por programas (OSC 52) só com
+    autorização e leitura sempre negada, confirmação ao fechar com programas
+    em execução, recusa a abrir como root sem --allow-root.
+  * Integração: vox --working-directory, -e, -T, --hold; arquivo .desktop
+    como TerminalEmulator; alternativa x-terminal-emulator com prioridade
+    baixa (não muda o terminal padrão).
+  * Licença MIT (Copyright (c) 2026 Perspicio OS).
+
+ -- Perspicio OS <contato@perspicio.invalid>  Sat, 19 Dec 2026 18:00:00 -0300

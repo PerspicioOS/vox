@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=Vox
+GenericName=Terminal
+GenericName[pt_BR]=Terminal
+Comment=Terminal of Perspicio OS
+Comment[pt_BR]=Terminal do Perspicio OS
+Exec=vox
+TryExec=vox
+Icon=vox
+Terminal=false
+StartupNotify=true
+StartupWMClass=vox
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;console;command line;prompt;bash;zsh;fish;linha de comando;comandos;
+Actions=NewWindow;
+X-TerminalArgExec=-e
+X-TerminalArgTitle=--title=
+X-TerminalArgDir=--working-directory=
+X-TerminalArgHold=--hold
+X-KDE-AuthorizeAction=shell_access
+
+[Desktop Action NewWindow]
+Name=New Window
+Name[pt_BR]=Nova janela
+Exec=vox
