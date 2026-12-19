@@ -6,8 +6,12 @@
 #include <QElapsedTimer>
 #include <QFont>
 #include <QPointer>
+#include <QHash>
 #include <QQuickPaintedItem>
+#include <QRawFont>
 #include <QTimer>
+
+#include <array>
 
 #include "core/colorscheme.h"
 #include "core/terminalemulator.h"
@@ -55,6 +59,8 @@ public:
 
     TerminalSession *session() const { return m_session; }
     void setSession(TerminalSession *session);
+    // Só para testes e medições (voxbench): mostra um emulador sem sessão nem processo
+    void setEmulatorForTesting(Vox::TerminalEmulator *emulator);
 
     QString fontFamily() const { return m_font.family(); }
     void setFontFamily(const QString &family);
@@ -209,5 +215,27 @@ private:
     Vox::SearchMatch m_match;
 
     QTimer m_resizeTimer;
-    Vox::Line m_lineCache;
+
+    // Desenho: glifos já convertidos, buffers reaproveitados, linhas a redesenhar
+    struct GlyphCache {
+        static constexpr quint32 kUnknown = 0xffffffffu;
+        QRawFont raw;
+        std::array<quint32, 128> ascii{};
+        QHash<char32_t, quint32> other;
+        quint32 glyph(char32_t c);
+        quint32 lookup(char32_t c) const;
+    };
+    void prepareGlyphCaches(QPainter *p);
+    void invalidateGlyphCaches();
+    void scheduleUpdate(bool full, int firstRow = 0, int lastRow = -1);
+    void updateAll();
+    void updateCursorArea();
+    void updatePolish() override;
+
+    GlyphCache m_glyphs[4];
+    int m_glyphDpi = -1;
+    QVector<quint32> m_glyphIndexes;
+    QVector<QPointF> m_glyphPositions;
+    int m_cursorViewRow = -1;          // linha onde o cursor foi desenhado por último
+    bool m_scrollSignalPending = false;
 };

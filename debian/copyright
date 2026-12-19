@@ -6,6 +6,13 @@ Files: *
 Copyright: 2026 Perspicio OS
 License: Expat
 
+Files: src/core/terminalemulator.cpp
+Copyright: 2026 Perspicio OS
+           2008 Paul Evans <leonerd@leonerd.org.uk>
+Comment: TerminalEmulator::resizeGrid() é adaptado de resize_buffer() (src/screen.c)
+ da libvterm 0.3.3. Aviso original em LICENSES/libvterm-MIT.txt.
+License: Expat
+
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal

@@ -1,8 +1,64 @@
-# Relatório de testes — Vox 0.1.0
+# Relatório de testes — Vox
 
-Data: 19/12/2026. Só está marcado como aprovado o que foi **executado de verdade**.
+Só está marcado como aprovado o que foi **executado de verdade**.
 
-## Ambiente usado
+## Vox 0.1.1 (19/12/2026)
+
+Mesmo ambiente da 0.1.0 (abaixo), com a tela virtual em **1366×768**, como no Dell Latitude
+3400. Medições de desempenho em `docs/DESEMPENHO.md`.
+
+### Testes automáticos — `ctest`: 5 suítes, 114 casos, 0 falhas
+
+| Suíte | Casos | Observação |
+|---|---|---|
+| `tst_emulator` | 20 | os mesmos da 0.1.0, todos passando com a tela nova |
+| `tst_input` | 17 | sem mudança |
+| `tst_pty` | 11 | sem mudança |
+| `tst_settings` | 14 | sem mudança |
+| `tst_screen_oracle` (novo) | 52 | compara a tela do Vox com a da libvterm (VTermScreen) célula por célula: rolagem com histórico, quebra de linha e caracteres largos, regiões de rolagem e edição (inserir/apagar linhas e caracteres), tela alternativa, apagamento seletivo e com cor de fundo, 12 sequências aleatórias com milhares de comandos (enviadas em pedaços de tamanhos variados); redimensionar sem perder texto (60 linhas e 8 tamanhos; prompt com linhas vazias embaixo; 30 sequências aleatórias de 25 tamanhos com acentos, CJK e espaços na borda); marcação da sobra na borda |
+
+### Visual: 0.1.0 × 0.1.1, pixel a pixel
+
+7 cenas desenhadas pelas duas versões (`voxbench snap`): atributos nos temas escuro, claro e
+Solarized, `seq`, linhas coloridas, Unicode e linhas de caixa, tela do htop. **0 pixels
+diferentes em todas.** Barra, abas, menus, vidro e transparência são o mesmo QML da 0.1.0 (nenhum
+arquivo QML foi alterado).
+
+### Aplicativo (X virtual, usuário comum, xdotool)
+
+| Teste | Resultado |
+|---|---|
+| `time seq 1 2000000` (0.1.0 × 0.1.1, 4 e 7 repetições) | 12,7 s × 0,77 s; a última tela mostra `2000000` e o prompt |
+| Atributos, cores, CJK, emoji, acentos | ✓ |
+| Estreitar e alargar a janela com linhas longas, CJK e prompt | ✓ texto reorganizado nos dois sentidos, sem perdas nem repetições (**um defeito da 0.1.1 em desenvolvimento foi encontrado aqui e corrigido**: ao redimensionar, parte da tela ficava com o desenho antigo; veja abaixo) |
+| htop, vim (com realce de sintaxe), tmux com duas divisões (`seq` numa, `top` na outra), saída do tmux | ✓ tela alternativa restaurada |
+| Histórico: 50 mil linhas e Shift+PgUp | ✓ |
+| Seleção com o mouse numa linha quebrada com CJK + Ctrl+Shift+C | ✓ texto copiado numa linha só, sem espaço a mais |
+| Ctrl+C durante inundação de saída (3 vezes) | ✓ 12, 17 e 18 ms até o programa receber SIGINT; o prompt volta |
+| Memória (1 aba, 10 mil linhas, histórico cheio, 3 abas), abertura, CPU ociosa | ✓ igual ou menor que na 0.1.0 (tabela em `docs/DESEMPENHO.md`) |
+
+**Defeito encontrado e corrigido durante os testes.** Com o redesenho parcial novo, ao
+redimensionar, a parte de cima da tela às vezes continuava com o desenho antigo. Causa: no
+`QQuickPaintedItem`, um `update()` (tudo) seguido, no mesmo quadro, de um `update(retângulo)`
+(o shell redesenhando o prompt) reduz a área a redesenhar só ao retângulo. Agora todo redesenho
+completo passa o retângulo inteiro explicitamente (`TerminalView::updateAll()`).
+
+### Não testado nesta versão (limitações do ambiente)
+
+- O Dell Latitude 3400, KWin, Wayland, desfoque real e GPU: os números de desempenho são do
+  contêiner e precisam ser confirmados no Dell (instruções em `docs/DESEMPENHO.md`, seção 6).
+- O Konsole (não disponível aqui): a comparação com ele só pode ser feita no Dell.
+- Zsh, Fish, nano, less, sudo e ssh não foram repetidos nesta versão (a parte de PTY, teclado e
+  QML não mudou; a tela nova foi coberta pelos testes acima).
+- Pacote `.deb`: só a compilação a partir do zip foi verificada, não a instalação.
+
+---
+
+## Vox 0.1.0
+
+Data: 19/12/2026.
+
+### Ambiente usado
 
 | Item | Usado nos testes | Alvo (Perspicio OS) |
 |---|---|---|
@@ -17,7 +73,7 @@ Data: 19/12/2026. Só está marcado como aprovado o que foi **executado de verda
 Os testes de interface foram feitos com `xdotool` (teclado e mouse de verdade no X) e capturas de
 tela. Capturas em `docs/images/`.
 
-## Testes automáticos (QtTest) — `ctest` na pasta de compilação
+### Testes automáticos (QtTest) — `ctest` na pasta de compilação
 
 **62 casos aprovados, 0 falhas** (também repetidos 3 vezes seguidas sem falha).
 
@@ -28,7 +84,7 @@ tela. Capturas em `docs/images/`.
 | `tst_pty` | 11 | Início sem shell intermediário (argumentos com `;`, `$()` e aspas não são interpretados), falha ao iniciar, código de saída, tamanho e SIGWINCH, pasta com espaço, `&`, aspas, `$(id)`, ç e 日本, UTF-8 ida e volta, Ctrl+C pelo terminal, detecção do programa em primeiro plano e da pasta atual, fechar a aba sem deixar processos (nem zumbis), nenhum descritor do Vox vaza para o shell |
 | `tst_settings` | 14 | Padrões, limites (opacidade mínima de 74%, histórico máximo), persistência, validação de atalhos (recusa Ctrl+letra, Alt+letra, tecla sozinha, repetidos), troca e restauração dos atalhos |
 
-## Testes da lista (manuais, no ambiente acima)
+### Testes da lista (manuais, no ambiente acima)
 
 | Teste | Resultado | Observação |
 |---|---|---|
@@ -70,7 +126,7 @@ tela. Capturas em `docs/images/`.
 | Encerramento e limpeza de processos | ✅ | Ver "Encerramento de sessões" e `tst_pty` |
 | Teclas mortas / método de entrada (teclado ABNT2) | ⚠️ parcial | Coberto no teste automático (texto já composto); não deu para simular um método de entrada no Xvfb |
 
-## Limitações do ambiente de desenvolvimento
+### Limitações do ambiente de desenvolvimento
 
 1. **Sem Debian 13**: o servidor de pacotes do Debian não estava acessível daqui e o Ubuntu 24.04
    tem Qt 6.4 (o Vox, como o Fine e o Iris, exige 6.7). Por isso o `vox_0.1.0_amd64.deb` **não
@@ -86,10 +142,11 @@ tela. Capturas em `docs/images/`.
    (`LD_LIBRARY_PATH` do Qt de desenvolvimento) e fizeram o htop falhar; sem a variável, o htop
    funcionou. No Debian isso não acontece.
 
-## Limitações conhecidas do Vox 0.1.0
+### Limitações conhecidas do Vox 0.1.0
 
 - Saídas gigantes com linhas muito curtas são mais lentas que no Konsole (limite da libvterm, veja
-  `docs/MOTOR.md`). A interface continua respondendo.
+  `docs/MOTOR.md`). A interface continua respondendo. *(Resolvido na 0.1.1: veja
+  `docs/DESEMPENHO.md`.)*
 - Sem imagens no terminal (sixel), sem links clicáveis (OSC 8), sem texto "fraco" (SGR 2).
 - Emoji aparecem com a fonte de emoji do sistema, um a um (sem ligaduras de emoji compostos).
 - "Desfoque desligado" deixa o fundo a 95% em vez de cancelar o desfoque (falta uma opção no

@@ -1,4 +1,4 @@
-# Vox — terminal do Perspicio OS  (v0.1.0)
+# Vox — terminal do Perspicio OS  (v0.1.1)
 
 *Vox*, do latim: **voz**. A conversa direta entre você e o sistema.
 
@@ -14,7 +14,13 @@ Repositório: https://github.com/PerspicioOS/vox
 
 ![Vox no tema escuro](docs/images/vox-escuro.png)
 
-## O que tem na 0.1.0
+## Novidades da 0.1.1
+
+Versão de desempenho: saídas grandes ficaram muitas vezes mais rápidas (`seq 1 2000000`: de
+12,7 s para 0,8 s no ambiente de testes), com a mesma aparência e as mesmas funções. Também
+corrige perdas de texto ao redimensionar. Detalhes em `docs/DESEMPENHO.md` e `CHANGELOG.md`.
+
+## O que tem desde a 0.1.0
 
 - Terminal de verdade, com pseudoterminal (PTY): funciona com Bash, Zsh e Fish e com nano, vim,
   top, htop, less, tmux, ssh e sudo.
@@ -40,7 +46,7 @@ Antes, o Perspicio UI precisa estar instalado (na pasta do `perspicio-ui`):
 Depois, na pasta do Vox:
 
     ./build-deb.sh
-    sudo apt install ../vox_0.1.0_amd64.deb
+    sudo apt install ../vox_0.1.1_amd64.deb
 
 Instalar o Vox **não** remove o Konsole nem muda o terminal padrão.
 

@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QList>
@@ -271,13 +272,25 @@ void PtyProcess::onReadable()
 {
     if (m_master < 0)
         return;
-    // Lê no máximo 64 KiB por vez: com saídas gigantes, a interface (e o Ctrl+C) continua respondendo
-    QByteArray buffer;
-    char chunk[65536];
-    while (buffer.size() < 64 * 1024) {
-        const ssize_t n = ::read(m_master, chunk, sizeof chunk);
+    // Lê em blocos de 64 KiB num buffer reaproveitado e entrega cada bloco na hora (sem juntar
+    // tudo num buffer maior). Continua lendo enquanto houver dados, mas devolve o controle à
+    // interface depois de ~8 ms: o desenho, a digitação e o Ctrl+C nunca esperam mais que isso.
+    // A ordem dos dados é a do PTY e nada é descartado: o que não foi lido fica no kernel, que
+    // segura o programa (controle de fluxo natural do PTY) até a próxima leitura.
+    constexpr qsizetype kChunk = 64 * 1024;
+    constexpr qint64 kBudgetNs = 8 * 1000 * 1000;
+    QElapsedTimer budget;
+    budget.start();
+    if (m_readBuffer.size() != kChunk)
+        m_readBuffer.resize(kChunk);
+    for (;;) {
+        const ssize_t n = ::read(m_master, m_readBuffer.data(), size_t(kChunk));
         if (n > 0) {
-            buffer.append(chunk, n);
+            emit dataReceived(QByteArray::fromRawData(m_readBuffer.constData(), qsizetype(n)));
+            if (m_master < 0)
+                return;                         // o processo foi encerrado durante a entrega
+            if (n < kChunk || budget.nsecsElapsed() > kBudgetNs)
+                return;                         // o notificador avisa de novo se houver mais
             continue;
         }
         if (n < 0 && errno == EINTR)
@@ -288,10 +301,8 @@ void PtyProcess::onReadable()
                 m_readNotifier->setEnabled(false);
             QTimer::singleShot(0, this, &PtyProcess::checkExited);
         }
-        break;          // EAGAIN: acabou por enquanto
+        return;                                 // EAGAIN: acabou por enquanto
     }
-    if (!buffer.isEmpty())
-        emit dataReceived(buffer);
 }
 
 void PtyProcess::write(const QByteArray &data)

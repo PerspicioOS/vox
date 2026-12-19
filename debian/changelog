@@ -1,3 +1,23 @@
+vox (0.1.1) unstable; urgency=medium
+
+  * Desempenho, sem mudar a interface nem as funções:
+    - tela do terminal própria sobre o VTermState da libvterm: rolar não
+      copia mais a tela inteira a cada linha (seq 1 2000000 ficou cerca de
+      15 vezes mais rápido no ambiente de testes);
+    - desenho só das linhas que mudaram, com glifos pré-calculados; o
+      cursor piscando redesenha só a linha dele;
+    - leitura do PTY com memória reaproveitada e limite de tempo por rodada.
+  * Correções ao redimensionar: a linha lógica que começa no histórico e
+    continua na tela não é mais partida, linhas trazidas de volta do
+    histórico são reorganizadas (antes eram cortadas) e caracteres largos
+    não são mais partidos entre duas linhas.
+  * Copiar uma linha com caractere largo quebrado na borda não insere mais
+    um espaço a mais.
+  * Ferramenta de medição opcional (voxbench) e teste diferencial contra a
+    camada de tela da libvterm.
+
+ -- Perspicio OS <contato@perspicio.invalid>  Sat, 19 Dec 2026 23:00:00 -0300
+
 vox (0.1.0) unstable; urgency=medium
 
   * Primeira versão do Vox, o terminal do Perspicio OS.

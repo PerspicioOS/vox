@@ -43,11 +43,22 @@ toolchain ao ecossistema).
    alternativa, modos de mouse (X10, SGR), "bracketed paste", modos de teclado da aplicação,
    reorganização das linhas ao redimensionar (reflow), consultas de atributos do terminal.
 
+## Na 0.1.1: tela própria sobre o VTermState
+
+A libvterm continua sendo o motor de emulação (ela interpreta todas as sequências). Desde a
+0.1.1, o Vox usa só a camada **VTermState** dela (cursor, cores, modos, tela alternativa,
+regiões de rolagem) e guarda a grade de células por conta própria, no lugar da camada opcional
+**VTermScreen**. O motivo, medido com callgrind, está em `docs/DESEMPENHO.md`: o VTermScreen
+movia a tela inteira a cada linha que rolava, e isso era cerca de 80 % do tempo com saídas de
+linhas curtas. A reorganização das linhas ao redimensionar foi adaptada de `resize_buffer()` da
+libvterm (MIT; aviso em `docs/DEPENDENCIAS.md`), com correções para não perder texto.
+
 ## O que o Vox faz em volta da libvterm
 
 | Parte | Onde |
 |---|---|
 | PTY e processo (posix_openpt, fork, setsid, execvp, SIGWINCH, SIGHUP, pidfd) | `src/core/ptyprocess.*` |
+| Grade da tela (anel de linhas; rolar = girar o mapa), linhas alteradas, reorganização ao redimensionar | `src/core/terminalemulator.*` |
 | Histórico (até 100 000 linhas, só na memória; cores guardadas sem resolver, para a troca de tema recolorir o que já está na tela) | `src/core/terminalemulator.*` |
 | Título (OSC 0/2, limpo), pasta atual (OSC 7), área de transferência (OSC 52 com autorização) | `src/core/terminalemulator.*` |
 | Desenho (fontes, cores, cursor, seleção, pesquisa, linhas de caixa desenhadas à mão) | `src/ui/terminalview.*`, `src/ui/boxdrawing.*` |
@@ -59,8 +70,8 @@ toolchain ao ecossistema).
   normal.
 - Não tem imagens no terminal (sixel, kitty graphics) nem hyperlinks (OSC 8): o texto do link
   aparece, sem ser clicável.
-- Vazão medida neste ambiente: cerca de 2,5 MB/s com linhas muito curtas (`seq`) e 15 MB/s com
-  linhas longas, só na emulação; abaixo de VTE e Konsole com saídas gigantes. A interface continua
-  respondendo durante a saída (o Vox lê no máximo 64 KiB por vez) e o Ctrl+C interrompe na hora.
+- Vazão: na 0.1.0, cerca de 2,5 MB/s com linhas muito curtas (`seq`), limitada pela camada de tela
+  da libvterm. Na 0.1.1, sem essa camada, cerca de 54 MB/s (6,7 milhões de linhas curtas por
+  segundo) só na emulação, no ambiente de testes; veja `docs/DESEMPENHO.md`.
 - O rastreador de segurança do Debian lista o CVE-2018-20786 para o pacote libvterm, de gravidade
   "unimportant": ele trata da versão 0+bzr726 e anteriores.

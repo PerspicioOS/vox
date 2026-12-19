@@ -31,7 +31,13 @@ KDE Frameworks diretamente.
 
 ## Componentes de terceiros reaproveitados
 
-Nenhum código de terceiros foi copiado. Itens de origem própria do ecossistema:
+Código adaptado de terceiros:
+
+| Item | Origem | Licença |
+|---|---|---|
+| `TerminalEmulator::resizeGrid()` em `src/core/terminalemulator.cpp` (reorganização das linhas ao redimensionar) | adaptado de `resize_buffer()` de `src/screen.c` da libvterm 0.3.3, com correções para não perder texto | MIT, Copyright (c) 2008 Paul Evans; aviso original em `LICENSES/libvterm-MIT.txt` e em `debian/copyright` |
+
+Itens de origem própria do ecossistema:
 
 | Item | Origem | Licença |
 |---|---|---|

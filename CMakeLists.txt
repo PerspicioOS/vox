@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.21)
-project(Vox VERSION 0.1.0 LANGUAGES C CXX)
+project(Vox VERSION 0.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 option(VOX_BUILD_TESTS "Compilar os testes automáticos" ON)
+option(VOX_BUILD_BENCH "Compilar o voxbench (medições de desempenho)" OFF)
 
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
 find_package(PkgConfig REQUIRED)
@@ -83,6 +84,15 @@ foreach(size 16 22 24 32 48 64 128 256)
                 RENAME vox.png)
     endif()
 endforeach()
+
+# ---------- Medições de desempenho (voxbench) ----------
+if(VOX_BUILD_BENCH)
+    qt_add_executable(voxbench bench/voxbench.cpp
+        src/ui/terminalview.h src/ui/terminalview.cpp
+        src/core/terminalsession.h src/core/terminalsession.cpp)
+    target_include_directories(voxbench PRIVATE src)
+    target_link_libraries(voxbench PRIVATE voxcore Qt6::Gui Qt6::Qml Qt6::Quick)
+endif()
 
 # ---------- Testes ----------
 if(VOX_BUILD_TESTS)

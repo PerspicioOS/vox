@@ -55,6 +55,7 @@ public:
     static void reapAll(int graceMs);
 
 signals:
+    // Os dados só valem durante a chamada (o buffer é reaproveitado); quem precisar guardar copia
     void dataReceived(const QByteArray &data);
     void finished(int exitCode);
 
@@ -70,6 +71,7 @@ private:
     int m_exitCode = 0;
     QString m_error;
     QByteArray m_pending;                        // dados ainda não aceitos pelo PTY
+    QByteArray m_readBuffer;                     // reaproveitado em todas as leituras
     QSocketNotifier *m_readNotifier = nullptr;
     QSocketNotifier *m_writeNotifier = nullptr;
 };

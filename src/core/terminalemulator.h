@@ -9,9 +9,9 @@
 #include <QVector>
 
 #include <deque>
+#include <vector>
 
 struct VTerm;
-struct VTermScreen;
 struct VTermState;
 
 namespace Vox {
@@ -38,6 +38,8 @@ constexpr quint16 Blink = 1 << 5;
 constexpr quint16 Reverse = 1 << 6;
 constexpr quint16 Conceal = 1 << 7;
 constexpr quint16 Strike = 1 << 8;
+constexpr quint16 Protected = 1 << 9;      // DECSCA: não é apagado por DECSED/DECSEL
+constexpr quint16 WrapPad = 1 << 10;       // sobra na borda: um caractere largo não coube e pulou para a linha de baixo
 }
 
 // Uma célula da grade (16 bytes). width 0 = continuação de um caractere largo (CJK, emoji).
@@ -54,6 +56,15 @@ struct Line {
     QVector<Cell> cells;
     QStringList combining;      // caracteres combinados raros (só existe quando usado)
     bool continuation = false;  // esta linha continua a anterior (quebra automática)
+    int extent = 0;             // (tela) colunas [extent, fim) estão vazias com fundo padrão
+};
+
+// Acesso sem cópia a uma linha (para o desenho). Válido até a próxima alteração do emulador.
+struct LineView {
+    const Cell *cells = nullptr;
+    int count = 0;
+    const QStringList *combining = nullptr;
+    bool continuation = false;
 };
 
 struct SearchMatch {
@@ -65,6 +76,11 @@ struct SearchMatch {
 
 // Estado do terminal: interpreta a saída do programa (sequências ANSI/VT, UTF-8) com a libvterm
 // e guarda a tela atual e o histórico. Não desenha nada (veja TerminalView).
+//
+// Da libvterm usamos o interpretador e o estado (VTermState: cursor, modos, margens, tabulações,
+// conjuntos de caracteres). A grade de células é do Vox (desde a 0.1.1): a camada de tela da
+// libvterm (VTermScreen) copiava a tela inteira a cada quebra de linha, e isso era 87% do tempo
+// com saídas longas. Aqui as linhas ficam num anel: rolar é girar índices, sem copiar células.
 //
 // Linhas globais: 0 é a linha mais antiga que já existiu. O histórico guarda as linhas
 // [firstLine(), firstLine() + scrollbackCount()), e a tela vem logo depois. Linhas descartadas
@@ -104,6 +120,7 @@ public:
 
     // Linha global (histórico ou tela). Devolve false se não existir.
     bool line(qint64 globalLine, Line &out) const;
+    bool lineView(qint64 globalLine, LineView &out) const;
     // Texto de uma linha; columnOfChar[i] = coluna do i-ésimo QChar
     QString lineText(qint64 globalLine, QVector<int> *columnOfChar = nullptr) const;
     // Texto entre duas posições (inclusive), sem espaços sobrando no fim das linhas
@@ -112,8 +129,8 @@ public:
     SearchMatch find(const QString &query, qint64 fromLine, int fromCol, bool backward) const;
 
     // Cursor e modos pedidos pelo programa
-    int cursorRow() const { return m_cursorRow; }
-    int cursorColumn() const { return m_cursorCol; }
+    int cursorRow() const;
+    int cursorColumn() const;
     bool cursorVisible() const { return m_cursorVisible; }
     int cursorShape() const { return m_cursorShape; }        // 0 = do usuário, 1 bloco, 2 sublinhado, 3 barra
     // -1 = segue o usuário; 0/1 = o programa pediu cursor fixo/piscando (DECSCUSR)
@@ -122,6 +139,10 @@ public:
     int mouseMode() const { return m_mouseMode; }            // 0 = nenhum (VTERM_PROP_MOUSE_*)
     bool reverseVideo() const { return m_reverse; }
     QString title() const { return m_title; }
+
+    // Linhas da tela que mudaram desde a última chamada (para redesenhar só o necessário).
+    // Devolve false se nada mudou. full = a tela toda (rolagem, troca de tela, redimensionamento).
+    bool takeDamage(int &firstRow, int &lastRow, bool &full);
     QString reportedDirectory() const { return m_reportedDir; }   // OSC 7
 
 signals:
@@ -137,14 +158,39 @@ signals:
 private:
     friend struct EmulatorCallbacks;     // callbacks da libvterm (no .cpp)
 
+    // Uma tela (principal ou alternativa): linhas físicas + mapa linha visível -> física
+    struct Grid {
+        std::vector<Line> rows;
+        std::vector<int> map;
+        Line &row(int r) { return rows[size_t(map[size_t(r)])]; }
+        const Line &row(int r) const { return rows[size_t(map[size_t(r)])]; }
+    };
+
+    Grid &grid() { return m_altActive ? m_alt : m_primary; }
+    const Grid &grid() const { return m_altActive ? m_alt : m_primary; }
+    Cell blankCell() const;
+    void clearRow(Line &row);
+    static void splitWideAt(Cell *cells, int from, int to, int cols);
+    void syncContinuation(int fromRow, int toRow);
+    void pushToScrollback(const Line &row);
+    void copyCell(Line &dst, int dstCol, const Line &src, int srcCol);
+    void resizeGrid(Grid &g, bool primary, bool active, int newRows, int newCols, void *fields);
     void trimScrollback();
     void flushOutput();
 
     VTerm *m_vt = nullptr;
-    VTermScreen *m_screen = nullptr;
     VTermState *m_state = nullptr;
     int m_rows;
     int m_cols;
+
+    Grid m_primary;
+    Grid m_alt;
+    bool m_altActive = false;
+
+    // Caneta atual (atributos das próximas letras)
+    quint32 m_penFg = CellColor::Default;
+    quint32 m_penBg = CellColor::Default;
+    quint16 m_penAttrs = 0;
 
     std::deque<Line> m_scrollback;
     qint64 m_dropped = 0;
@@ -170,6 +216,16 @@ private:
     QByteArray m_outputBuffer;
     bool m_inFeed = false;
     bool m_restoreCursorPref = false;
+
+    // Região alterada (linhas da tela)
+    int m_damageFirst = -1;
+    int m_damageLast = -1;
+    bool m_damageFull = true;
+    void damageRows(int first, int last)
+    {
+        if (m_damageFirst < 0 || first < m_damageFirst) m_damageFirst = first;
+        if (last > m_damageLast) m_damageLast = last;
+    }
 };
 
 }   // namespace Vox

@@ -1,4 +1,4 @@
-# Arquitetura do Vox 0.1.0
+# Arquitetura do Vox 0.1.1
 
 ```text
                         ┌──────────────────── QML (Perspicio UI) ───────────────────────┐
@@ -24,7 +24,7 @@
 | Área | Arquivos | O que faz |
 |---|---|---|
 | Processos | `core/ptyprocess.*` | Abre o PTY, inicia o programa (fork + setsid + execvp, sem shell intermediário), lê e escreve sem bloquear, informa o tamanho (TIOCSWINSZ → SIGWINCH), detecta o fim (pidfd), descobre o programa em primeiro plano (tcgetpgrp + /proc) e encerra com SIGHUP, recolhendo os processos (SIGKILL após 3 s se preciso) |
-| Motor de terminal | `core/terminalemulator.*` | libvterm: interpreta a saída, guarda a tela e o histórico, título, OSC 7, OSC 52, pesquisa e extração de texto |
+| Motor de terminal | `core/terminalemulator.*` | libvterm (VTermState) interpreta a saída; o Vox guarda a grade da tela (anel de linhas), o histórico e as linhas alteradas; título, OSC 7, OSC 52, pesquisa e extração de texto |
 | Sessões | `core/terminalsession.*` | Uma aba: junta PTY e emulador, escolhe o shell, monta o ambiente (TERM=xterm-256color, COLORTERM=truecolor), título dinâmico, pasta atual |
 | Cores | `core/colorscheme.*` | Esquemas Perspicio (claro/escuro), Tango, Solarized; 256 cores e RGB |
 | Interface do terminal | `ui/terminalview.*`, `ui/boxdrawing.*` | Desenho da grade (QQuickPaintedItem), cursor, seleção, rolagem, pesquisa, mouse, método de entrada (acentos e teclas mortas) |
@@ -39,9 +39,12 @@
 **Início de uma aba.** A aba é criada sem tamanho; a sessão recebe shell, pasta, comando e
 título; só quando a área ganha tamanho o processo é iniciado, já com linhas e colunas certas.
 
-**Saída do programa.** `PtyProcess` lê até 64 KiB por vez → `TerminalEmulator::feed()` (libvterm)
-→ sinal `contentChanged` → `TerminalView::update()` (o Qt Quick junta as atualizações por quadro).
-Linhas que saem pelo topo vão para o histórico (`sb_pushline`).
+**Saída do programa.** `PtyProcess` lê blocos de 64 KiB numa memória reaproveitada, por até ~8 ms
+por rodada → `TerminalEmulator::feed()` (libvterm VTermState → grade do Vox) → sinal
+`contentChanged` → `TerminalView` pede o redesenho só das linhas alteradas (o Qt Quick junta tudo
+num quadro). Rolar a tela gira o mapa de linhas; a linha que sai pelo topo vai direto para o
+histórico. O desenho usa glifos pré-calculados por estilo de fonte. Detalhes e medições em
+`docs/DESEMPENHO.md`.
 
 **Fechar.** Destruir a aba destrói a sessão; o `PtyProcess` manda SIGHUP ao grupo do shell e ao
 do programa em primeiro plano, fecha o PTY e agenda o recolhimento. Ao sair do app, o Vox espera

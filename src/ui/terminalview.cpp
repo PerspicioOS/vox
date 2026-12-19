@@ -12,6 +12,7 @@
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QInputMethodEvent>
+#include <QGlyphRun>
 #include <QPainter>
 #include <QStyleHints>
 #include <QtMath>
@@ -54,7 +55,7 @@ TerminalView::TerminalView(QQuickItem *parent)
     m_blinkTimer.setInterval(530);
     connect(&m_blinkTimer, &QTimer::timeout, this, [this] {
         m_blinkOn = !m_blinkOn;
-        update();
+        updateCursorArea();             // só a célula do cursor, não a tela toda
     });
 
     m_autoScroll.setInterval(50);
@@ -95,7 +96,7 @@ void TerminalView::setSession(TerminalSession *session)
             }
             restartBlink();
             emit modesChanged();
-            update();
+            updateAll();
         });
         connect(m_session, &QObject::destroyed, this, [this] { m_emu = nullptr; });
         updateGridSize();
@@ -104,7 +105,13 @@ void TerminalView::setSession(TerminalSession *session)
     emit scrollChanged();
     emit selectionChanged();
     emit modesChanged();
-    update();
+    updateAll();
+}
+
+void TerminalView::setEmulatorForTesting(Vox::TerminalEmulator *emulator)
+{
+    m_emu = emulator;
+    updateAll();
 }
 
 void TerminalView::setFontFamily(const QString &family)
@@ -148,7 +155,7 @@ void TerminalView::setCursorStyle(int style)
         return;
     m_cursorStyle = style;
     emit appearanceChanged();
-    update();
+    updateAll();
 }
 
 void TerminalView::setCursorBlink(bool blink)
@@ -165,7 +172,7 @@ void TerminalView::setSelectionColor(const QColor &c)
     if (c == m_selectionColor) return;
     m_selectionColor = c;
     emit appearanceChanged();
-    update();
+    updateAll();
 }
 
 void TerminalView::setHighlightColor(const QColor &c)
@@ -173,7 +180,7 @@ void TerminalView::setHighlightColor(const QColor &c)
     if (c == m_highlightColor) return;
     m_highlightColor = c;
     emit appearanceChanged();
-    update();
+    updateAll();
 }
 
 void TerminalView::setConfirmPaste(bool on)
@@ -201,7 +208,7 @@ void TerminalView::applyPalette()
 {
     m_palette = ColorSchemes::palette(m_schemeId, m_dark);
     emit appearanceChanged();
-    update();
+    updateAll();
 }
 
 void TerminalView::updateFontMetrics()
@@ -217,13 +224,14 @@ void TerminalView::updateFontMetrics()
     m_boldItalicFont = m_boldFont;
     m_boldItalicFont.setItalic(true);
 
+    invalidateGlyphCaches();
     const QFontMetricsF fm(m_font);
     m_cellW = qMax<qreal>(1.0, fm.horizontalAdvance(QLatin1Char('M')));
     m_cellH = qMax<qreal>(1.0, qCeil(fm.height()));
     m_ascent = fm.ascent() + (m_cellH - fm.height()) / 2;
     emit fontChanged();
     updateGridSize();
-    update();
+    updateAll();
 }
 
 void TerminalView::updateGridSize()
@@ -268,7 +276,7 @@ void TerminalView::setScrollOffset(int offset)
         return;
     m_scrollOffset = offset;
     emit scrollChanged();
-    update();
+    updateAll();
 }
 
 void TerminalView::scrollLines(int lines)
@@ -296,14 +304,69 @@ void TerminalView::onContentChanged()
         m_scrollOffset = maxScrollOffset();
     if (m_emu->scrollbackCount() != m_lastScrollbackCount) {
         m_lastScrollbackCount = m_emu->scrollbackCount();
-        emit scrollChanged();
+        // Avisado uma vez por quadro (em updatePolish), não a cada bloco de saída
+        m_scrollSignalPending = true;
+        polish();
     }
     // A seleção pode ter saído do histórico (descartado)
     if (m_selActive && m_selStart.line < m_emu->firstLine()) {
         m_selActive = false;
         emit selectionChanged();
     }
-    update();
+    int first, last;
+    bool full;
+    if (m_emu->takeDamage(first, last, full))
+        scheduleUpdate(full, first, last);
+}
+
+void TerminalView::updatePolish()
+{
+    if (m_scrollSignalPending) {
+        m_scrollSignalPending = false;
+        emit scrollChanged();
+    }
+}
+
+// Redesenha só as linhas da tela que mudaram. Com o histórico rolado para cima, com pesquisa ou
+// seleção ativas, redesenha tudo (raro e barato).
+void TerminalView::scheduleUpdate(bool full, int firstRow, int lastRow)
+{
+    if (!m_emu)
+        return;
+    if (full || m_scrollOffset != 0 || !m_searchText.isEmpty() || lastRow < firstRow) {
+        updateAll();
+        return;
+    }
+    // A linha onde o cursor estava desenhado também precisa sair
+    if (m_cursorViewRow >= 0) {
+        firstRow = qMin(firstRow, m_cursorViewRow);
+        lastRow = qMax(lastRow, m_cursorViewRow);
+    }
+    const qreal y0 = m_padY + firstRow * m_cellH;
+    const qreal y1 = m_padY + (lastRow + 1) * m_cellH;
+    // Toda a largura (inclui as margens); linhas inteiras, arredondadas para fora
+    update(QRect(0, int(std::floor(y0)), int(std::ceil(width())), int(std::ceil(y1) - std::floor(y0))));
+}
+
+// Redesenho completo. Não usa update() sem retângulo: no QQuickPaintedItem, um update(retângulo)
+// chamado depois dele, antes do próximo quadro, reduz a área suja a esse retângulo, e o resto da
+// tela ficaria com o desenho antigo (acontecia ao redimensionar, quando o shell redesenha o prompt)
+void TerminalView::updateAll()
+{
+    update(QRect(0, 0, int(std::ceil(width())) + 1, int(std::ceil(height())) + 1));
+}
+
+void TerminalView::updateCursorArea()
+{
+    if (!m_emu)
+        return;
+    const int row = m_emu->cursorRow() + m_scrollOffset;
+    if (row < 0 || row >= m_emu->rows()) {
+        if (m_cursorViewRow >= 0)
+            scheduleUpdate(false, m_cursorViewRow, m_cursorViewRow);
+        return;
+    }
+    scheduleUpdate(false, row, row);
 }
 
 void TerminalView::ensureLineVisible(qint64 line)
@@ -321,6 +384,57 @@ void TerminalView::ensureLineVisible(qint64 line)
 
 // ---------- Desenho ----------
 
+// Cache de glifos de uma variação da fonte (normal, negrito, itálico, negrito itálico).
+// As letras viram índices de glifo uma vez só; o desenho usa QGlyphRun com posições exatas por
+// coluna, sem passar pelo motor de texto (formatação/shaping) a cada quadro.
+quint32 TerminalView::GlyphCache::glyph(char32_t c)
+{
+    if (c < 128) {
+        quint32 &g = ascii[c];
+        if (g == kUnknown)
+            g = lookup(c);
+        return g;
+    }
+    auto it = other.constFind(c);
+    if (it != other.constEnd())
+        return it.value();
+    const quint32 g = lookup(c);
+    if (other.size() < 4096)
+        other.insert(c, g);
+    return g;
+}
+
+quint32 TerminalView::GlyphCache::lookup(char32_t c) const
+{
+    const QString s = QString::fromUcs4(&c, 1);
+    QList<quint32> idx = raw.glyphIndexesForString(s);
+    // 0 = a fonte não tem a letra (vai pelo caminho com fonte substituta)
+    return idx.size() == 1 ? idx.first() : 0;
+}
+
+void TerminalView::prepareGlyphCaches(QPainter *p)
+{
+    // As fontes são resolvidas para o dispositivo de desenho, como o QPainter faria com drawText
+    const int dpi = p->device() ? p->device()->logicalDpiY() : 96;
+    if (dpi == m_glyphDpi && m_glyphs[0].raw.isValid())
+        return;
+    m_glyphDpi = dpi;
+    const QFont *fonts[4] = {&m_font, &m_boldFont, &m_italicFont, &m_boldItalicFont};
+    for (int i = 0; i < 4; ++i) {
+        GlyphCache &gc = m_glyphs[i];
+        gc.raw = QRawFont::fromFont(QFont(*fonts[i], p->device()));
+        gc.ascii.fill(GlyphCache::kUnknown);
+        gc.other.clear();
+    }
+}
+
+void TerminalView::invalidateGlyphCaches()
+{
+    m_glyphDpi = -1;
+    for (GlyphCache &gc : m_glyphs)
+        gc.raw = QRawFont();
+}
+
 void TerminalView::paint(QPainter *p)
 {
     if (!m_emu)
@@ -328,6 +442,7 @@ void TerminalView::paint(QPainter *p)
     const int rows = m_emu->rows();
     const int cols = m_emu->columns();
     const qint64 top = m_emu->screenTopLine() - m_scrollOffset;
+    prepareGlyphCaches(p);
 
     QColor defFg = m_palette.foreground;
     QColor defBg = m_palette.background;          // inválida = vidro
@@ -340,39 +455,59 @@ void TerminalView::paint(QPainter *p)
     }
     const QColor solidBg = defBg.isValid() ? defBg : glassBase(m_dark);
 
+    // Só as linhas dentro da área a redesenhar
+    int firstRow = 0;
+    int lastRow = rows - 1;
+    if (p->hasClipping()) {
+        const QRectF clip = p->clipBoundingRect();
+        firstRow = qBound(0, int(std::floor((clip.top() - m_padY) / m_cellH)), rows - 1);
+        lastRow = qBound(0, int(std::ceil((clip.bottom() - m_padY) / m_cellH)), rows - 1);
+    }
+
+
     // Pesquisa: ocorrências visíveis
     const bool searching = !m_searchText.isEmpty();
     QVector<int> charCols;
 
     p->setRenderHint(QPainter::TextAntialiasing, true);
 
-    for (int r = 0; r < rows; ++r) {
+    auto fgOf = [&](const Cell &cell) {
+        if (cell.attrs & CellAttr::Reverse)
+            return cell.bg == CellColor::Default ? solidBg : m_palette.resolve(cell.bg, false);
+        return cell.fg == CellColor::Default ? defFg : m_palette.resolve(cell.fg, true);
+    };
+    auto bgOf = [&](const Cell &cell) {
+        if (cell.attrs & CellAttr::Reverse)
+            return cell.fg == CellColor::Default ? defFg : m_palette.resolve(cell.fg, true);
+        return cell.bg != CellColor::Default ? m_palette.resolve(cell.bg, false) : QColor();
+    };
+
+    LineView lv;
+    for (int r = firstRow; r <= lastRow; ++r) {
         const qint64 g = top + r;
-        if (!m_emu->line(g, m_lineCache))
+        if (!m_emu->lineView(g, lv))
             continue;
-        const QVector<Cell> &cells = m_lineCache.cells;
+        const Cell *cells = lv.cells;
         const qreal y = m_padY + r * m_cellH;
-        const int n = qMin(int(cells.size()), cols);
+        const int n = qMin(lv.count, cols);
 
         // 1) Fundos das células (cores pedidas pelo programa e vídeo reverso)
         for (int c = 0; c < n;) {
             const Cell &cell = cells[c];
-            QColor bg;
-            if (cell.attrs & CellAttr::Reverse) {
-                bg = cell.fg == CellColor::Default ? defFg : m_palette.resolve(cell.fg, true);
-            } else if (cell.bg != CellColor::Default) {
-                bg = m_palette.resolve(cell.bg, false);
-            }
             int end = c + 1;
+            if (cell.bg == CellColor::Default && !(cell.attrs & CellAttr::Reverse)) {
+                c = end;
+                continue;
+            }
+            const QColor bg = bgOf(cell);
             if (bg.isValid()) {
                 while (end < n) {
                     const Cell &nx = cells[end];
-                    QColor nb;
-                    if (nx.attrs & CellAttr::Reverse)
-                        nb = nx.fg == CellColor::Default ? defFg : m_palette.resolve(nx.fg, true);
-                    else if (nx.bg != CellColor::Default)
-                        nb = m_palette.resolve(nx.bg, false);
-                    if (nb != bg)
+                    if (nx.bg == cell.bg && nx.fg == cell.fg && (nx.attrs & CellAttr::Reverse) == (cell.attrs & CellAttr::Reverse)) {
+                        ++end;
+                        continue;
+                    }
+                    if (bgOf(nx) != bg)
                         break;
                     ++end;
                 }
@@ -397,26 +532,21 @@ void TerminalView::paint(QPainter *p)
         }
 
         // 3) Seleção
-        if (m_selActive && g >= qMin(m_selStart.line, m_selEnd.line) && g <= qMax(m_selStart.line, m_selEnd.line)) {
-            int c0 = cols, c1 = -1;
-            for (int c = 0; c < cols; ++c)
-                if (isSelected(g, c)) { c0 = qMin(c0, c); c1 = c; }
+        if (m_selActive && g >= m_selStart.line && g <= m_selEnd.line) {
+            const int c0 = g == m_selStart.line ? m_selStart.col : 0;
+            const int c1 = g == m_selEnd.line ? m_selEnd.col : cols - 1;
             if (c1 >= c0)
                 p->fillRect(QRectF(m_padX + c0 * m_cellW, y, (c1 - c0 + 1) * m_cellW, m_cellH), m_selectionColor);
         }
 
         // 4) Texto
         const qreal baseline = y + m_ascent;
-        QString run;
         for (int c = 0; c < n;) {
             const Cell &cell = cells[c];
             if (cell.width == 0 || cell.ch == 0 || cell.ch == ' ' || (cell.attrs & CellAttr::Conceal)) {
                 // Espaço ainda pode ter sublinhado/riscado
                 if (cell.ch == ' ' && (cell.attrs & (CellAttr::Underline | CellAttr::DoubleUnderline | CellAttr::CurlyUnderline | CellAttr::Strike))) {
-                    QColor fg = (cell.attrs & CellAttr::Reverse)
-                        ? (cell.bg == CellColor::Default ? solidBg : m_palette.resolve(cell.bg, false))
-                        : (cell.fg == CellColor::Default ? defFg : m_palette.resolve(cell.fg, true));
-                    p->setPen(fg);
+                    p->setPen(fgOf(cell));
                     const qreal x = m_padX + c * m_cellW;
                     if (cell.attrs & (CellAttr::Underline | CellAttr::DoubleUnderline | CellAttr::CurlyUnderline))
                         p->drawLine(QPointF(x, y + m_cellH - 1.5), QPointF(x + m_cellW, y + m_cellH - 1.5));
@@ -426,58 +556,76 @@ void TerminalView::paint(QPainter *p)
                 ++c;
                 continue;
             }
-            QColor fg;
-            if (cell.attrs & CellAttr::Reverse)
-                fg = cell.bg == CellColor::Default ? solidBg : m_palette.resolve(cell.bg, false);
-            else
-                fg = cell.fg == CellColor::Default ? defFg : m_palette.resolve(cell.fg, true);
+            const QColor fg = fgOf(cell);
             const bool bold = cell.attrs & CellAttr::Bold;
             const bool italic = cell.attrs & CellAttr::Italic;
+            const int style = (bold ? 1 : 0) | (italic ? 2 : 0);
             const QFont &font = bold ? (italic ? m_boldItalicFont : m_boldFont) : (italic ? m_italicFont : m_font);
-            int end = c + 1;
-            run.clear();
-            if (simpleAscii(cell)) {
-                // Sequência de letras comuns com o mesmo estilo: um só drawText
-                run += QChar(char16_t(cell.ch));
-                while (end < n) {
-                    const Cell &nx = cells[end];
-                    if (!simpleAscii(nx) || nx.fg != cell.fg || nx.bg != cell.bg || nx.attrs != cell.attrs)
-                        break;
-                    run += QChar(char16_t(nx.ch));
-                    ++end;
-                }
-            } else {
-                run = QString::fromUcs4(&cell.ch, 1);
-                if (cell.combining > 0 && cell.combining <= m_lineCache.combining.size())
-                    run += m_lineCache.combining.at(cell.combining - 1);
-                end = c + qMax(1, int(cell.width));
-            }
             const qreal x = m_padX + c * m_cellW;
+            int end = c + 1;
+
             if (cell.width == 1 && isBoxDrawing(cell.ch)) {
                 drawBoxGlyph(p, cell.ch, QRectF(x, y, m_cellW, m_cellH), fg);
-                c = end;
-                continue;
+            } else {
+                GlyphCache &gc = m_glyphs[style];
+                const quint32 glyph = (cell.combining == 0 && gc.raw.isValid()) ? gc.glyph(cell.ch) : 0;
+                if (glyph != 0 && cell.width == 1) {
+                    // Sequência de letras com o mesmo estilo que a fonte tem: um só QGlyphRun
+                    m_glyphIndexes.clear();
+                    m_glyphPositions.clear();
+                    m_glyphIndexes.append(glyph);
+                    m_glyphPositions.append(QPointF(x, baseline));
+                    while (end < n) {
+                        const Cell &nx = cells[end];
+                        if (nx.width != 1 || nx.combining != 0 || nx.ch <= ' ' || nx.fg != cell.fg
+                            || nx.bg != cell.bg || nx.attrs != cell.attrs || isBoxDrawing(nx.ch))
+                            break;
+                        const quint32 ng = gc.glyph(nx.ch);
+                        if (ng == 0)
+                            break;
+                        m_glyphIndexes.append(ng);
+                        m_glyphPositions.append(QPointF(m_padX + end * m_cellW, baseline));
+                        ++end;
+                    }
+                    QGlyphRun run;
+                    run.setRawFont(gc.raw);
+                    run.setGlyphIndexes(m_glyphIndexes);
+                    run.setPositions(m_glyphPositions);
+                    p->setPen(fg);
+                    p->drawGlyphRun(QPointF(0, 0), run);
+                } else {
+                    // Letras que a fonte não tem (fonte substituta), acentos combinados, emoji
+                    QString text = QString::fromUcs4(&cell.ch, 1);
+                    if (cell.combining > 0 && lv.combining && cell.combining <= lv.combining->size())
+                        text += lv.combining->at(cell.combining - 1);
+                    end = c + qMax(1, int(cell.width));
+                    p->setFont(font);
+                    p->setPen(fg);
+                    p->drawText(QPointF(x, baseline), text);
+                }
             }
-            p->setFont(font);
-            p->setPen(fg);
-            p->drawText(QPointF(x, baseline), run);
 
             const qreal w = (end - c) * m_cellW;
             if (cell.attrs & (CellAttr::Underline | CellAttr::DoubleUnderline | CellAttr::CurlyUnderline)) {
+                p->setPen(fg);
                 const qreal uy = y + m_cellH - 1.5;
                 p->drawLine(QPointF(x, uy), QPointF(x + w, uy));
                 if (cell.attrs & CellAttr::DoubleUnderline)
                     p->drawLine(QPointF(x, uy - 2), QPointF(x + w, uy - 2));
             }
-            if (cell.attrs & CellAttr::Strike)
+            if (cell.attrs & CellAttr::Strike) {
+                p->setPen(fg);
                 p->drawLine(QPointF(x, y + m_cellH / 2), QPointF(x + w, y + m_cellH / 2));
+            }
             c = end;
         }
     }
 
     // 5) Cursor
     const int viewRow = m_emu->cursorRow() + m_scrollOffset;
+    m_cursorViewRow = -1;
     if (m_emu->cursorVisible() && viewRow >= 0 && viewRow < rows && m_preedit.isEmpty()) {
+        m_cursorViewRow = viewRow;
         const int blinkOverride = m_emu->cursorBlinkOverride();
         const bool blinking = blinkOverride < 0 ? m_cursorBlinkPref : blinkOverride == 1;
         if (!blinking || m_blinkOn || !m_focused) {
@@ -496,11 +644,10 @@ void TerminalView::paint(QPainter *p)
                 p->fillRect(QRectF(x, y, 2, m_cellH), cc);
             } else {
                 // Bloco: o caractere aparece "por dentro" com a cor de fundo
-                Line &l = m_lineCache;
                 int cellWidth = 1;
                 QString ch;
-                if (m_emu->line(m_emu->screenTopLine() + m_emu->cursorRow(), l) && col < l.cells.size()) {
-                    const Cell &cell = l.cells[col];
+                if (m_emu->lineView(m_emu->screenTopLine() + m_emu->cursorRow(), lv) && col < lv.count) {
+                    const Cell &cell = lv.cells[col];
                     cellWidth = qMax(1, int(cell.width));
                     if (cell.ch > ' ')
                         ch = QString::fromUcs4(&cell.ch, 1);
@@ -540,7 +687,7 @@ void TerminalView::restartBlink()
         m_blinkTimer.start();
     else
         m_blinkTimer.stop();
-    update();
+    updateCursorArea();
 }
 
 void TerminalView::focusInEvent(QFocusEvent *event)
@@ -620,7 +767,7 @@ void TerminalView::inputMethodEvent(QInputMethodEvent *event)
         scrollToBottom();
     }
     m_preedit = event->preeditString();
-    update();
+    updateAll();
     event->accept();
 }
 
@@ -764,7 +911,7 @@ void TerminalView::mousePressEvent(QMouseEvent *event)
             emit selectionChanged();
     }
     m_selecting = true;
-    update();
+    updateAll();
     event->accept();
 }
 
@@ -875,7 +1022,7 @@ void TerminalView::updateSelection(const GridPos &to)
     m_selStart = forward ? a : to;
     m_selEnd = forward ? to : a;
     expandSelection();
-    update();
+    updateAll();
 }
 
 void TerminalView::expandSelection()
@@ -967,7 +1114,7 @@ void TerminalView::selectAll()
     m_selActive = true;
     setPrimarySelection();
     emit selectionChanged();
-    update();
+    updateAll();
 }
 
 void TerminalView::clearSelection()
@@ -976,7 +1123,7 @@ void TerminalView::clearSelection()
         return;
     m_selActive = false;
     emit selectionChanged();
-    update();
+    updateAll();
 }
 
 // ---------- Colar ----------
@@ -1017,7 +1164,7 @@ void TerminalView::setSearchText(const QString &text)
     if (!text.isEmpty())
         findNext(true);
     emit searchChanged();
-    update();
+    updateAll();
 }
 
 bool TerminalView::findNext(bool backward)
@@ -1049,6 +1196,6 @@ bool TerminalView::findNext(bool backward)
     if (m.valid())
         ensureLineVisible(m.line);
     emit searchChanged();
-    update();
+    updateAll();
     return m.valid();
 }

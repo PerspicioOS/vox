@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.1 — 19/12/2026
+
+Versão de desempenho. A interface, a aparência e as funções são as mesmas da 0.1.0 (comparação
+pixel a pixel: idênticas). Detalhes e medições em `docs/DESEMPENHO.md`.
+
+### Desempenho
+- Tela própria sobre o VTermState da libvterm, no lugar do VTermScreen: rolar não copia mais a
+  tela inteira a cada linha, e as linhas vão para o histórico sem serem relidas célula a célula.
+  `seq 1 2000000` no aplicativo: de 12,7 s para 0,77 s no ambiente de testes. Só a emulação:
+  de 5,8–10,3 s para 0,3 s, sem depender mais do tamanho da janela.
+- Desenho só das linhas que mudaram, com glifos pré-calculados (QRawFont/QGlyphRun); o cursor
+  piscando redesenha só a linha dele. Um quadro inteiro ficou de 1,5 a 2,5 vezes mais rápido.
+- Leitura do PTY com memória reaproveitada, sem cópia, e com limite de ~8 ms por rodada para o
+  teclado continuar respondendo (Ctrl+C em 12–18 ms durante uma inundação de saída).
+- Memória igual ou um pouco menor; o histórico configurado continua inteiro.
+
+### Correções
+- Redimensionar não parte mais a linha lógica que começa no histórico e continua na tela, e as
+  linhas trazidas de volta do histórico são reorganizadas, em vez de cortadas. Nenhum texto se
+  perde.
+- Caracteres largos (CJK, emoji) não são mais partidos entre duas linhas ao reorganizar.
+- Copiar uma linha em que um caractere largo pulou para a linha de baixo não insere mais um
+  espaço a mais.
+- Escrever em cima de meio caractere largo apaga a outra metade (como no xterm).
+
+### Desenvolvimento
+- `voxbench` (opcional, `-DVOX_BUILD_BENCH=ON`): mede emulação, desenho e salva imagens de
+  referência.
+- `tst_screen_oracle`: compara a tela do Vox com a da libvterm célula por célula (cenários fixos
+  e sequências aleatórias) e testa que redimensionar nunca perde texto.
+
 ## 0.1.0 — 19/12/2026
 
 Primeira versão do Vox, o terminal do Perspicio OS.
