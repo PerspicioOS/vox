@@ -1,4 +1,4 @@
-# Vox — terminal do Perspicio OS  (v0.1.1)
+# Vox — terminal do Perspicio OS  (v0.1.2)
 
 *Vox*, do latim: **voz**. A conversa direta entre você e o sistema.
 
@@ -46,7 +46,7 @@ Antes, o Perspicio UI precisa estar instalado (na pasta do `perspicio-ui`):
 Depois, na pasta do Vox:
 
     ./build-deb.sh
-    sudo apt install ../vox_0.1.1_amd64.deb
+    sudo apt install ../vox_0.1.2_amd64.deb
 
 Instalar o Vox **não** remove o Konsole nem muda o terminal padrão.
 

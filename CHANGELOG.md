@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 — 2026-12-23
+
+- Automated Debian builds and cryptographically verified build provenance.
+
 ## 0.1.1 — 19/12/2026
 
 Versão de desempenho. A interface, a aparência e as funções são as mesmas da 0.1.0 (comparação
