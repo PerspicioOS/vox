@@ -101,6 +101,32 @@ private slots:
             QVERIFY2(s.validateShortcut(action, seq).isEmpty(), qPrintable(action + ": " + seq));
         }
     }
+
+    // 0.1.3: Ctrl+C/V como no Windows, links e aviso de comando demorado
+    void newBehaviorOptions()
+    {
+        QTemporaryDir d;
+        const QString file = d.filePath(QStringLiteral("Vox.conf"));
+        {
+            Settings s(file);
+            QVERIFY(s.windowsClipboardKeys());      // ligado por padrão (quem vem do Windows)
+            QVERIFY(s.openLinks());
+            QCOMPARE(s.notifyAfterSeconds(), 10);
+            s.setWindowsClipboardKeys(false);
+            s.setOpenLinks(false);
+            s.setNotifyAfterSeconds(60);
+        }
+        Settings s(file);
+        QVERIFY(!s.windowsClipboardKeys());
+        QVERIFY(!s.openLinks());
+        QCOMPARE(s.notifyAfterSeconds(), 60);
+        s.setNotifyAfterSeconds(0);
+        QCOMPARE(s.notifyAfterSeconds(), 0);        // desligado
+        s.setNotifyAfterSeconds(7);                 // fora da lista: volta ao padrão
+        QCOMPARE(s.notifyAfterSeconds(), 10);
+        s.setNotifyAfterSeconds(-5);
+        QCOMPARE(s.notifyAfterSeconds(), 10);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSettings)

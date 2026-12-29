@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.1.3 — 29/12/2026
+
+Facilidades para quem vem do Windows. A aparência aprovada não mudou: só entraram três opções nas
+Configurações, dois itens no menu de contexto e uma pergunta antes de abrir certos links, todos
+com componentes do Perspicio UI que o Vox já usava.
+
+### Novidades
+- **Ctrl+C e Ctrl+V como no Windows** (ligado por padrão, desligável em Comportamento). Com texto
+  selecionado, Ctrl+C copia e tira a seleção; sem seleção, interrompe o programa, como sempre.
+  Ctrl+V cola, exceto em programas de tela cheia (vim, nano, less, htop), que usam a tecla.
+  Ctrl+Shift+C e Ctrl+Shift+V continuam funcionando.
+- **Links clicáveis com Ctrl+clique**: endereços da web (http, https, ftp, mailto, www.),
+  arquivos e pastas que aparecem na saída (inclusive nomes do `ls`, `arquivo.cpp:12:5` de
+  compiladores e caminhos com `~`), e links criados pelos programas (OSC 8, como em
+  `ls --hyperlink`). Com Ctrl e o mouse em cima, o link fica sublinhado na cor de destaque. O menu
+  de contexto ganhou "Abrir link" e "Copiar endereço do link".
+  - Segurança: nada é executado. Programas e atalhos `.desktop` abrem a pasta onde estão.
+    Só http, https, ftp, mailto e arquivos desta máquina são aceitos. Quando um programa mostra um
+    texto e o link leva a outro endereço, o Vox mostra o endereço real e pergunta antes de abrir.
+- **Arrastar arquivos e pastas** (do Fine ou de outro gerenciador) para o terminal cola os caminhos
+  prontos para o shell, entre aspas quando precisa. O Vox nunca aceita "mover" (o original não é
+  apagado). Nomes com quebra de linha ou caracteres de controle não são colados. Texto arrastado
+  segue as regras de colar (pergunta antes de várias linhas).
+- **Aviso quando um comando demorado termina** numa aba que não está à vista (outra aba, ou a
+  janela no fundo): notificação do sistema com o nome do programa e o tempo. Clicar no aviso
+  mostra a aba. Opções: nunca, 10 s (padrão), 30 s, 1 min ou 5 min.
+
+### Segurança
+- A pergunta "Abrir este endereço?" mostra o texto do link como ele é, mesmo com `%1`, `%2` ou
+  marcas HTML, que poderiam atrapalhar a leitura do endereço real.
+
+### Privacidade
+- O aviso nunca leva o comando digitado nem os argumentos; só o nome do programa e o tempo.
+- Nada sai do computador: os links são procurados no texto da tela, na hora; o aviso vai para o
+  serviço de notificações da própria sessão (D-Bus local). Nada é guardado.
+
+### Desenvolvimento
+- Novos testes: `tst_links` (endereços, caminhos, regras para abrir, OSC 8, aviso com um shell de
+  verdade), `tst_view` (a área do terminal numa janela fora da tela, ligada a um programa num PTY:
+  teclas, Ctrl+clique, arrastar), `tst_notifier` (aviso num barramento D-Bus particular com um
+  serviço falso) e casos novos em `tst_input` e `tst_settings`.
+- Nova dependência de compilação e execução: Qt D-Bus (já faz parte do `qt6-base`).
+
 ## 0.1.2 — 2026-12-23
 
 - Automated Debian builds and cryptographically verified build provenance.

@@ -33,6 +33,7 @@ TerminalSession::TerminalSession(QObject *parent)
 
     // Programa em primeiro plano e pasta atual (para o título da aba e novas abas)
     m_pollTimer.setInterval(1000);
+    m_clock.start();
     connect(&m_pollTimer, &QTimer::timeout, this, &TerminalSession::poll);
 }
 
@@ -281,11 +282,23 @@ void TerminalSession::startProcess()
     emit titleChanged();
 }
 
+void TerminalSession::setNotifyAfterSeconds(int seconds)
+{
+    seconds = qMax(0, seconds);
+    if (seconds == m_notifyAfter)
+        return;
+    m_notifyAfter = seconds;
+    emit configChanged();
+}
+
 void TerminalSession::poll()
 {
     if (!m_pty || !m_pty->isRunning())
         return;
     const QString fg = m_pty->foregroundProgramName();
+    const Vox::CommandTracker::Finished done = m_tracker.update(fg, m_clock.elapsed());
+    if (done.valid() && m_notifyAfter > 0 && done.durationMs >= qint64(m_notifyAfter) * 1000)
+        emit commandFinished(done.program, int(done.durationMs / 1000), Vox::formatDuration(done.durationMs));
     if (fg != m_foreground) {
         if (m_foreground.isEmpty())
             m_titleWhenForegroundStarted = m_emulator->title();

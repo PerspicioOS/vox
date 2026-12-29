@@ -6,7 +6,10 @@
 #include <QQmlEngine>
 #include <QString>
 #include <QStringList>
+#include <QElapsedTimer>
 #include <QTimer>
+
+#include "core/commandtracker.h"
 
 class PtyProcess;
 
@@ -29,6 +32,8 @@ class TerminalSession : public QObject
     Q_PROPERTY(QString initialDirectory READ initialDirectory WRITE setInitialDirectory NOTIFY configChanged)
     Q_PROPERTY(bool hold READ hold WRITE setHold NOTIFY configChanged)
     Q_PROPERTY(int scrollbackLimit READ scrollbackLimit WRITE setScrollbackLimit NOTIFY scrollbackLimitChanged)
+    // Comandos que ficaram pelo menos isso em execução (segundos) geram commandFinished; 0 = nunca
+    Q_PROPERTY(int notifyAfterSeconds READ notifyAfterSeconds WRITE setNotifyAfterSeconds NOTIFY configChanged)
 
     // Estado
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
@@ -55,6 +60,8 @@ public:
     void setHold(bool hold);
     int scrollbackLimit() const;
     void setScrollbackLimit(int lines);
+    int notifyAfterSeconds() const { return m_notifyAfter; }
+    void setNotifyAfterSeconds(int seconds);
 
     QString title() const;
     QString customTitle() const { return m_customTitle; }
@@ -100,6 +107,9 @@ signals:
     void modesChanged();
     void clipboardWriteRequested(const QString &text);
     void sessionFinished(int exitCode);
+    // Um comando demorado terminou e o shell voltou ao prompt. Só o nome do programa, nunca os
+    // argumentos. durationText já vem formatado ("2 min 13 s").
+    void commandFinished(const QString &program, int seconds, const QString &durationText);
 
 private:
     void startProcess();
@@ -108,6 +118,9 @@ private:
     Vox::TerminalEmulator *m_emulator = nullptr;
     PtyProcess *m_pty = nullptr;
     QTimer m_pollTimer;
+    Vox::CommandTracker m_tracker;
+    QElapsedTimer m_clock;
+    int m_notifyAfter = 0;
 
     QString m_shell;
     QStringList m_command;

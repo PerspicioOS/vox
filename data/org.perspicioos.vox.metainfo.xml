@@ -42,6 +42,12 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.3" date="2026-12-29">
+      <description>
+        <p>Ctrl+C and Ctrl+V like on Windows, clickable links, drag files into the terminal and a notice when a long command finishes.</p>
+        <p xml:lang="pt-BR">Ctrl+C e Ctrl+V como no Windows, links clicáveis, arrastar arquivos para o terminal e aviso quando um comando demorado termina.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-23"/>
     <release version="0.1.1" date="2026-12-19">
       <description>

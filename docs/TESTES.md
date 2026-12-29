@@ -2,6 +2,52 @@
 
 Só está marcado como aprovado o que foi **executado de verdade**.
 
+## Vox 0.1.3 (28/12/2026)
+
+Mesmo ambiente da 0.1.1 (abaixo), com um barramento D-Bus de sessão para o usuário de teste e um
+serviço de notificações falso (só registra o que recebe e "clica" no aviso depois de 3 s).
+
+### Testes automáticos — `ctest`: 8 suítes, 204 casos, 0 falhas (3 rodadas seguidas)
+
+| Suíte | Casos | Novo na 0.1.3 |
+|---|---|---|
+| `tst_emulator` | 20 | — |
+| `tst_input` | 44 | Ctrl+C/Ctrl+V (12 combinações: com e sem seleção, tela cheia, opção desligada, Ctrl+Shift, Ctrl+Alt); Ctrl+C sem seleção ainda manda ETX; aspas para o shell (12 casos) e conferência num `/bin/sh` de verdade (nomes com `$(…)`, crase e `;` voltam iguais e nada é executado); texto do arrastar |
+| `tst_pty` | 11 | — |
+| `tst_settings` | 15 | padrões, persistência e valores inválidos das três opções novas |
+| `tst_screen_oracle` | 52 | — |
+| `tst_links` (novo) | 38 | endereços (14 casos: pontuação, parênteses, aspas, www, mailto, esquemas recusados); caminhos (11 casos: ls, aspas, `arquivo:12:5`, `~`, `--prefix=`); só existentes; regras para abrir (executável e .desktop → pasta; arquivos de outra máquina, javascript:, data:, ssh:… recusados); texto × endereço de links do programa; OSC 8 no emulador (marcação, mesmo endereço, histórico, reorganização ao redimensionar, apagar/sobrescrever/reiniciar, endereços grandes ou com controles); tempo do comando; **um shell de verdade** rodando `sleep 3` gera o aviso só com "sleep", e `sleep 2` abaixo do limite ou com a opção desligada não gera |
+| `tst_view` (novo) | 17 | a área do terminal de verdade numa janela fora da tela, ligada ao `cat` num PTY: Ctrl+C copia e não interrompe; Ctrl+V cola; no modo tela cheia Ctrl+V vai para o programa; opção desligada; Ctrl+clique em endereço, endereço quebrado em duas linhas, arquivo existente (e não no inexistente), link do programa; links desligados; arrastar caminhos; evento de soltar com copiar; arraste só de "mover" recusado; nome inseguro recusado; texto com várias linhas pergunta; Ctrl+C sem seleção encerra o `cat` |
+| `tst_notifier` (novo) | 7 | sem serviço não avisa; o aviso leva só o título e o texto dados (e duas dicas de aparência); clicar entrega a aba e o token de ativação; avisos de outros programas, avisos fechados e abas já fechadas são ignorados |
+
+### Aplicativo (X virtual, usuário comum, xdotool)
+
+| Teste | Resultado |
+|---|---|
+| Ctrl+C com seleção → área de transferência; Ctrl+V cola no prompt; Ctrl+C sem seleção interrompe `sleep 30` | ✓ |
+| Ctrl com o mouse em cima de um endereço e de `~/notas.txt` | ✓ sublinhado na cor de destaque, cursor de mão |
+| Ctrl+clique no endereço e no arquivo | ✓ `xdg-open https://…` e `xdg-open file:///home/ana/notas.txt` (um `xdg-open` falso registrou as chamadas) |
+| Ctrl+clique em "clique aqui" (OSC 8 para outro endereço) | ✓ pergunta "Abrir este endereço?" mostrando o endereço real; abre só depois de "Abrir" |
+| Ctrl+clique em `instalar.sh` (executável) | ✓ abre a pasta, com o aviso "Por segurança…"; o script não roda |
+| Clique direito em cima de um link | ✓ "Abrir link" e "Copiar endereço do link" no topo do menu |
+| `sleep 12` na aba 1 e a aba 2 à vista | ✓ aviso "Comando concluído — «sleep» terminou depois de 12 s." (app Vox, ícone vox); o clique no aviso voltou para a aba 1 |
+| Arrastar `Meus Documentos` e `notas.txt` de outro aplicativo (copiar ou mover) | ✓ `'/home/ana/Meus Documentos' /home/ana/notas.txt ` no prompt; a origem recebeu "copiar"; os arquivos continuam no lugar |
+| Arrastar de uma origem que só permite "mover" | ✓ recusado, nada colado, arquivo intacto |
+| Configurações → Comportamento | ✓ "Teclado e mouse" e "Avisos" com os controles já usados no Vox (SettingSwitch, OptionSelector) |
+| Visual do terminal (7 cenas) comparado com a 0.1.1, pixel a pixel | ✓ 0 pixels diferentes |
+| Emulação (`seq`, callgrind) | +3,3% de instruções em relação à 0.1.1 (a verificação de link por letra); dentro do ruído no tempo medido |
+
+### Não testado nesta versão (limitações do ambiente)
+
+- KDE Plasma de verdade: o aviso foi testado com um serviço falso no padrão freedesktop (o mesmo
+  que o Plasma usa), não com o Plasma. Trazer a janela para frente no Wayland usa o token de
+  ativação do aviso (`XDG_ACTIVATION_TOKEN`); isso só pode ser conferido no Dell.
+- O Fine de verdade como origem do arraste: foi usado um aplicativo Qt de teste que oferece
+  copiar+mover (ou só mover), como gerenciadores de arquivos fazem.
+- Navegador e aplicativos padrão: os links foram verificados até a chamada do `xdg-open`.
+
+---
+
 ## Vox 0.1.1 (19/12/2026)
 
 Mesmo ambiente da 0.1.0 (abaixo), com a tela virtual em **1366×768**, como no Dell Latitude

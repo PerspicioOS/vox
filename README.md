@@ -1,4 +1,4 @@
-# Vox — terminal do Perspicio OS  (v0.1.2)
+# Vox — terminal do Perspicio OS  (v0.1.3)
 
 *Vox*, do latim: **voz**. A conversa direta entre você e o sistema.
 
@@ -13,6 +13,17 @@ e venda à vontade, inclusive em projetos com outra licença; só mantenha o avi
 Repositório: https://github.com/PerspicioOS/vox
 
 ![Vox no tema escuro](docs/images/vox-escuro.png)
+
+## Novidades da 0.1.3
+
+- **Ctrl+C e Ctrl+V como no Windows:** com texto selecionado, Ctrl+C copia; sem seleção,
+  interrompe o programa. Ctrl+V cola (no vim e no nano a tecla continua sendo do programa).
+- **Links com Ctrl+clique:** endereços da web, arquivos e pastas que aparecem no terminal.
+  Programas nunca são executados: o Vox abre a pasta onde eles estão.
+- **Arrastar arquivos** do Fine para o terminal cola o caminho, já entre aspas.
+- **Aviso quando um comando demorado termina** numa aba que não está à vista.
+
+Tudo pode ser desligado em Configurações → Comportamento. Detalhes em `CHANGELOG.md`.
 
 ## Novidades da 0.1.1
 
@@ -46,7 +57,7 @@ Antes, o Perspicio UI precisa estar instalado (na pasta do `perspicio-ui`):
 Depois, na pasta do Vox:
 
     ./build-deb.sh
-    sudo apt install ../vox_0.1.2_amd64.deb
+    sudo apt install ../vox_0.1.3_amd64.deb
 
 Instalar o Vox **não** remove o Konsole nem muda o terminal padrão.
 

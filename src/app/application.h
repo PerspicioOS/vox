@@ -11,6 +11,7 @@
 #include <QVariantMap>
 
 class QQuickWindow;
+class Notifier;
 
 // Opções da linha de comando para a primeira janela
 struct LaunchOptions {
@@ -73,11 +74,26 @@ public:
     Q_INVOKABLE void copyToClipboard(const QString &text);          // OSC 52 autorizado pelo usuário
     Q_INVOKABLE void alertWindow(QObject *window);                  // aviso sonoro com a janela no fundo
 
+    // Abre um link do terminal (Ctrl+clique). Nunca executa nada: veja Vox::classifyLink.
+    // Devolve "" se abriu normalmente, ou uma frase para mostrar ao usuário.
+    Q_INVOKABLE QString openLink(const QString &target);
+    // Texto legível do endereço (para a pergunta antes de abrir um link criado por um programa)
+    Q_INVOKABLE QString displayLink(const QString &target) const;
+    // O texto visível de um link criado pelo programa não é o próprio endereço?
+    Q_INVOKABLE bool linkNeedsConfirmation(const QString &visibleText, const QString &target) const;
+    // Um comando demorado terminou numa aba fora de vista: aviso do sistema (sem o comando, só o
+    // nome do programa e o tempo). Sem serviço de notificações, só destaca a janela.
+    Q_INVOKABLE void notifyCommandFinished(QObject *window, QObject *tab, const QString &program,
+                                           const QString &durationText);
+
 signals:
     void windowCountChanged();
+    void notificationActivated(QObject *tab);   // clicaram no aviso: mostrar esta aba
 
 private:
+    Notifier *notifier();
     QQmlEngine *m_engine = nullptr;
+    Notifier *m_notifier = nullptr;
     QList<QPointer<QQuickWindow>> m_windows;
     QPointer<QQuickWindow> m_settingsWindow;
     QString m_inheritedDir;

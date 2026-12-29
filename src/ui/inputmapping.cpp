@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Perspicio OS
 #include "inputmapping.h"
 
+#include <QUrl>
+
 #include <vterm.h>
 
 namespace Vox {
@@ -177,6 +179,86 @@ bool isWordCharacter(char32_t c)
     default:
         return false;
     }
+}
+
+}   // namespace Vox
+
+namespace Vox {
+
+ClipboardKey windowsClipboardKey(int qtKey, Qt::KeyboardModifiers modifiers, bool enabled,
+                                 bool hasSelection, bool altScreen)
+{
+    if (!enabled)
+        return ClipboardKey::None;
+    const Qt::KeyboardModifiers mods = modifiers & ~Qt::KeypadModifier;
+    if (mods != Qt::ControlModifier)
+        return ClipboardKey::None;
+    if (qtKey == Qt::Key_C && hasSelection)
+        return ClipboardKey::Copy;
+    if (qtKey == Qt::Key_V && !altScreen)
+        return ClipboardKey::Paste;
+    return ClipboardKey::None;
+}
+
+QString shellQuote(const QString &path)
+{
+    if (path.isEmpty())
+        return QString();
+    for (const QChar c : path)
+        if (c.unicode() < 0x20 || c.unicode() == 0x7f || c.category() == QChar::Other_Control
+            || c == QChar(0x2028) || c == QChar(0x2029))
+            return QString();
+    // Só letras, números e uns poucos símbolos que nenhum shell interpreta: fica como está
+    bool plain = true;
+    for (const QChar c : path) {
+        if (c.isLetterOrNumber() || c == QLatin1Char('/') || c == QLatin1Char('.') || c == QLatin1Char('_')
+            || c == QLatin1Char('-') || c == QLatin1Char('+') || c == QLatin1Char(',') || c == QLatin1Char('@')
+            || c == QLatin1Char('%') || c == QLatin1Char(':') || c == QLatin1Char('='))
+            continue;
+        plain = false;
+        break;
+    }
+    // "-" no começo viraria opção do comando; "=" e ":" no começo também são estranhos ao shell
+    if (plain && !path.startsWith(QLatin1Char('-')) && !path.startsWith(QLatin1Char('=')))
+        return path;
+    // Aspas simples: nada dentro é interpretado. Uma aspa simples no nome vira '\''
+    QString out = QStringLiteral("'");
+    for (const QChar c : path) {
+        if (c == QLatin1Char('\''))
+            out += QStringLiteral("'\\''");
+        else
+            out += c;
+    }
+    out += QLatin1Char('\'');
+    return out;
+}
+
+QString dropText(const QStringList &urls, int *rejected)
+{
+    QStringList parts;
+    int bad = 0;
+    for (const QString &u : urls) {
+        const QUrl url(u);
+        QString piece;
+        if (url.isLocalFile()) {
+            QString p = url.toLocalFile();
+            if (p.size() > 1 && p.endsWith(QLatin1Char('/')))
+                p.chop(1);
+            piece = shellQuote(p);
+        } else if (url.isValid() && !url.scheme().isEmpty()) {
+            piece = shellQuote(url.toString(QUrl::FullyEncoded));
+        }
+        if (piece.isEmpty()) {
+            ++bad;
+            continue;
+        }
+        parts << piece;
+    }
+    if (rejected)
+        *rejected = bad;
+    if (parts.isEmpty())
+        return QString();
+    return parts.join(QLatin1Char(' ')) + QLatin1Char(' ');
 }
 
 }   // namespace Vox
