@@ -10,6 +10,7 @@
 #include <QQuickPaintedItem>
 #include <QRawFont>
 #include <QTimer>
+#include <QVariantMap>
 
 #include <array>
 
@@ -37,6 +38,10 @@ class TerminalView : public QQuickPaintedItem
     Q_PROPERTY(QColor selectionColor READ selectionColor WRITE setSelectionColor NOTIFY appearanceChanged)
     Q_PROPERTY(QColor highlightColor READ highlightColor WRITE setHighlightColor NOTIFY appearanceChanged)
     Q_PROPERTY(bool confirmPaste READ confirmPaste WRITE setConfirmPaste NOTIFY appearanceChanged)
+    // Ctrl+C copia com seleção e Ctrl+V cola (veja Vox::windowsClipboardKey)
+    Q_PROPERTY(bool windowsClipboardKeys READ windowsClipboardKeys WRITE setWindowsClipboardKeys NOTIFY behaviorChanged)
+    // Ctrl+clique abre endereços e caminhos de arquivos (e links criados pelo programa)
+    Q_PROPERTY(bool openLinks READ openLinks WRITE setOpenLinks NOTIFY behaviorChanged)
     Q_PROPERTY(qreal horizontalPadding READ horizontalPadding WRITE setHorizontalPadding NOTIFY layoutChanged)
     Q_PROPERTY(qreal verticalPadding READ verticalPadding WRITE setVerticalPadding NOTIFY layoutChanged)
 
@@ -80,6 +85,10 @@ public:
     void setHighlightColor(const QColor &c);
     bool confirmPaste() const { return m_confirmPaste; }
     void setConfirmPaste(bool on);
+    bool windowsClipboardKeys() const { return m_windowsClipboard; }
+    void setWindowsClipboardKeys(bool on);
+    bool openLinks() const { return m_openLinks; }
+    void setOpenLinks(bool on);
     qreal horizontalPadding() const { return m_padX; }
     void setHorizontalPadding(qreal p);
     qreal verticalPadding() const { return m_padY; }
@@ -111,6 +120,12 @@ public:
     Q_INVOKABLE void scrollToBottom();
     Q_INVOKABLE void scrollLines(int lines);
 
+    // Link na posição (x, y) da área: {target, text, fromProgram} ou um mapa vazio.
+    // target = endereço (http…, mailto:…) ou caminho absoluto de um arquivo que existe.
+    Q_INVOKABLE QVariantMap linkAt(qreal x, qreal y);
+    // Cola um texto como se fosse arrastado (usado pelos testes e pelo arrastar e soltar)
+    Q_INVOKABLE void dropUrls(const QStringList &urls);
+
     void paint(QPainter *painter) override;
 
 signals:
@@ -125,6 +140,11 @@ signals:
     void contextMenuRequested(qreal x, qreal y);
     void pasteNeedsConfirmation(const QString &text, int lines, bool hadControlChars);
     void zoomRequested(int steps);
+    void behaviorChanged();
+    // Ctrl+clique num link. fromProgram = link criado pelo programa (OSC 8), cujo texto visível
+    // pode não ser o endereço: quem abre deve mostrar o endereço e perguntar (veja Main.qml).
+    void linkActivated(const QString &target, const QString &text, bool fromProgram);
+    void dropRejected(int count);       // itens arrastados com nome que não dá para colar com segurança
 
 protected:
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
@@ -136,6 +156,11 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     void hoverMoveEvent(QHoverEvent *event) override;
+    void hoverLeaveEvent(QHoverEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
     void focusOutEvent(QFocusEvent *event) override;
@@ -161,6 +186,21 @@ private:
     bool isSelected(qint64 line, int col) const;
     void setPrimarySelection();
     void ensureLineVisible(qint64 line);
+
+    // Links
+    struct LinkHit {
+        bool valid = false;
+        QString target;         // endereço ou caminho absoluto
+        QString text;           // como aparece na tela
+        bool fromProgram = false;
+        GridPos start;          // trecho na tela (inclusive), pode ocupar mais de uma linha
+        GridPos end;
+    };
+    LinkHit linkAtGrid(const GridPos &pos) const;
+    void updateLinkHover(const QPointF &pos, Qt::KeyboardModifiers mods);
+    void clearLinkHover();
+    void updateHoverAcceptance();
+    bool isInHoverLink(qint64 line, int col) const;
     void autoScrollTick();
 
     QPointer<TerminalSession> m_session;
@@ -206,6 +246,10 @@ private:
     int m_autoScrollDir = 0;
 
     bool m_confirmPaste = true;
+    bool m_windowsClipboard = true;
+    bool m_openLinks = true;
+    LinkHit m_hoverLink;                // link sublinhado (Ctrl com o mouse em cima)
+    QPointF m_hoverPos{-1, -1};
     int m_wheelAccum = 0;
     int m_lastScrollbackCount = 0;
     int m_mouseButtonsToProgram = 0;   // botões pressionados que foram enviados ao programa

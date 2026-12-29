@@ -31,6 +31,26 @@ struct PasteAnalysis {
 
 PasteAnalysis analyzePaste(const QString &clipboardText);
 
+// Ctrl+C e Ctrl+V "como no Windows" (opcional, ligado por padrão):
+// - Ctrl+C com texto selecionado copia (e tira a seleção); sem seleção, vai para o programa
+//   (interrompe), como sempre.
+// - Ctrl+V cola. Nos programas de tela cheia (vim, nano, less, htop: tela alternativa), Ctrl+V é
+//   do programa (no vim é a seleção em bloco; no nano, "página seguinte").
+// Só Ctrl sozinho: Ctrl+Shift+C/V continuam sendo os atalhos do Vox, e Ctrl+Alt fica com o programa.
+enum class ClipboardKey { None, Copy, Paste };
+ClipboardKey windowsClipboardKey(int qtKey, Qt::KeyboardModifiers modifiers, bool enabled,
+                                 bool hasSelection, bool altScreen);
+
+// Caminho pronto para ser colado num shell (bash, zsh, fish, sh): sem aspas quando não precisa,
+// entre aspas simples quando tem espaço ou símbolos do shell. Vazio = não dá para colar com
+// segurança (caracteres de controle ou quebra de linha no nome).
+QString shellQuote(const QString &path);
+
+// Texto que um arraste (do Fine, por exemplo) cola no terminal: caminhos locais entre aspas
+// quando precisa, separados por espaço, com um espaço no fim. Endereços que não são arquivos
+// locais entram como texto. rejected = quantos itens ficaram de fora (nome inseguro).
+QString dropText(const QStringList &urls, int *rejected = nullptr);
+
 // Caracteres que fazem parte de uma "palavra" no clique duplo (caminhos, endereços, opções)
 bool isWordCharacter(char32_t c);
 

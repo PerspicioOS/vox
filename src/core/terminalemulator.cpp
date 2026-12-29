@@ -119,6 +119,14 @@ struct EmulatorCallbacks {
         }
         if (after > row.extent)
             row.extent = qMin(after, self->m_cols);
+        // Link do programa (OSC 8): marca as células; sem link, apaga marcas antigas
+        if (Q_UNLIKELY(self->m_penLink || !row.links.isEmpty())) {
+            if (row.links.size() < self->m_cols)
+                row.links.resize(self->m_cols);
+            quint16 *ids = row.links.data();
+            for (int i = pos.col; i < after && i < self->m_cols; ++i)
+                ids[i] = self->m_penLink;
+        }
         self->damageRows(pos.row, pos.row);
         // A libvterm marca a quebra automática na linha antes de escrever nela
         if (pos.col == 0) {
@@ -200,6 +208,16 @@ struct EmulatorCallbacks {
                     std::move_backward(cells + left, cells + right + n, cells + right);
                     std::fill(cells + left, cells + left - n, blank);
                 }
+                if (!g.row(r).links.isEmpty()) {
+                    quint16 *ids = g.row(r).links.data();
+                    if (n > 0) {
+                        std::move(ids + left + n, ids + right, ids + left);
+                        std::fill(ids + right - n, ids + right, quint16(0));
+                    } else if (n < 0) {
+                        std::move_backward(ids + left, ids + right + n, ids + right);
+                        std::fill(ids + left, ids + left - n, quint16(0));
+                    }
+                }
             }
             return 1;
         }
@@ -212,14 +230,20 @@ struct EmulatorCallbacks {
             for (int r = top; r < bottom - n; ++r)
                 for (int c = left; c < right; ++c)
                     self->copyCell(g.row(r), c, g.row(r + n), c);
-            for (int r = bottom - n; r < bottom; ++r)
+            for (int r = bottom - n; r < bottom; ++r) {
                 std::fill(g.row(r).cells.begin() + left, g.row(r).cells.begin() + right, blank);
+                if (!g.row(r).links.isEmpty())
+                    std::fill(g.row(r).links.begin() + left, g.row(r).links.begin() + right, quint16(0));
+            }
         } else {
             for (int r = bottom - 1; r >= top - n; --r)
                 for (int c = left; c < right; ++c)
                     self->copyCell(g.row(r), c, g.row(r + n), c);
-            for (int r = top; r < top - n; ++r)
+            for (int r = top; r < top - n; ++r) {
                 std::fill(g.row(r).cells.begin() + left, g.row(r).cells.begin() + right, blank);
+                if (!g.row(r).links.isEmpty())
+                    std::fill(g.row(r).links.begin() + left, g.row(r).links.begin() + right, quint16(0));
+            }
         }
         return 1;
     }
@@ -263,6 +287,12 @@ struct EmulatorCallbacks {
                 row.extent = right;
             if (!selective)
                 TerminalEmulator::splitWideAt(cells, left, right, self->m_cols);
+            if (!row.links.isEmpty()) {
+                quint16 *ids = row.links.data();
+                for (int c = left; c < right; ++c)
+                    if (!selective || !(cells[c].attrs & CellAttr::Protected))
+                        ids[c] = 0;
+            }
             if (selective) {
                 for (int c = left; c < right; ++c)
                     if (!(cells[c].attrs & CellAttr::Protected))
@@ -271,6 +301,7 @@ struct EmulatorCallbacks {
                 // Linha inteira: com fundo padrão, só o trecho usado precisa ser limpo
                 std::fill(cells, cells + (coloredBlank ? self->m_cols : qMin(row.extent, self->m_cols)), blank);
                 row.combining.clear();
+                row.links.clear();
                 row.extent = coloredBlank ? self->m_cols : 0;
             } else {
                 std::fill(cells + left, cells + right, blank);
@@ -288,6 +319,7 @@ struct EmulatorCallbacks {
         self->m_penFg = CellColor::Default;
         self->m_penBg = CellColor::Default;
         self->m_penAttrs = 0;
+        self->m_penLink = 0;            // só no reinício do terminal (SGR 0 não encerra links)
         return 1;
     }
 
@@ -410,12 +442,16 @@ struct EmulatorCallbacks {
     static int osc(int command, VTermStringFragment frag, void *user)
     {
         auto *self = static_cast<TerminalEmulator *>(user);
-        if (command != 7)
+        if (command != 7 && command != 8)
             return 0;
         if (frag.initial)
             self->m_oscBuffer.clear();
         if (self->m_oscBuffer.size() < 8192)
             self->m_oscBuffer.append(frag.str, int(frag.len));
+        if (frag.final && command == 8) {
+            self->setHyperlink(self->m_oscBuffer);
+            return 1;
+        }
         if (frag.final) {
             const QUrl url(QString::fromUtf8(self->m_oscBuffer));
             if (url.isLocalFile() || url.scheme() == QLatin1String("file")) {
@@ -515,6 +551,8 @@ void TerminalEmulator::clearRow(Line &row)
     }
     if (!row.combining.isEmpty())
         row.combining.clear();
+    if (Q_UNLIKELY(!row.links.isEmpty()))
+        row.links.clear();
     row.continuation = false;
 }
 
@@ -539,6 +577,12 @@ static void copyCellTo(Line &dst, int dstCol, const Line &src, int srcCol)
     dst.cells[dstCol] = c;
     if (dstCol + 1 > dst.extent)
         dst.extent = dstCol + 1;
+    const quint16 id = srcCol < src.links.size() ? src.links[srcCol] : quint16(0);
+    if (id || !dst.links.isEmpty()) {
+        if (dst.links.size() < dst.cells.size())
+            dst.links.resize(dst.cells.size());
+        dst.links[dstCol] = id;
+    }
 }
 
 void TerminalEmulator::copyCell(Line &dst, int dstCol, const Line &src, int srcCol)
@@ -599,6 +643,7 @@ static void layoutCells(const std::vector<CellRef> &refs, std::vector<Line> &row
         Line &dst = rows[size_t(r)];
         dst.cells.fill(blank, cols);
         dst.combining.clear();
+        dst.links.clear();
         dst.continuation = r > start;
         if (info)
             info[r].continuation = r > start;
@@ -625,6 +670,8 @@ static void layoutCells(const std::vector<CellRef> &refs, std::vector<Line> &row
             partner.width = 0;
             partner.combining = 0;
             dst.cells[col + 1] = partner;
+            if (!dst.links.isEmpty())
+                dst.links[col + 1] = dst.links[col];
         } else if (dst.cells[col].width == 2) {
             dst.cells[col] = blank;         // tela de 1 coluna: o caractere largo não cabe
         }
@@ -644,6 +691,8 @@ static void padForWrap(Line &l, int width)
         Cell *c = l.cells.data();
         for (int i = n; i < width; ++i)
             c[i] = Cell{};
+        if (!l.links.isEmpty())
+            l.links.resize(width);
     }
 }
 
@@ -669,6 +718,13 @@ void TerminalEmulator::pushToScrollback(const Line &row)
         line.combining.clear();
     else
         line.combining = row.combining;
+    if (Q_UNLIKELY(!line.links.isEmpty()))
+        line.links.clear();
+    if (Q_UNLIKELY(!row.links.isEmpty())) {
+        const int n = qMin(used, int(row.links.size()));
+        if (std::any_of(row.links.constBegin(), row.links.constBegin() + n, [](quint16 v) { return v != 0; }))
+            line.links = row.links.mid(0, n);
+    }
     line.continuation = row.continuation;
     if (row.continuation && !m_scrollback.empty())
         padForWrap(m_scrollback.back(), m_cols);
@@ -761,6 +817,7 @@ void TerminalEmulator::resizeGrid(Grid &g, bool primary, bool active, int newRow
             for (int i = 0; i < downwards; ++i) {
                 newBuf[size_t(i)].cells.fill(blank, newCols);
                 newBuf[size_t(i)].combining.clear();
+                newBuf[size_t(i)].links.clear();
             }
             std::memmove(&newInfo[downwards], &newInfo[0], size_t(rowcount) * sizeof(VTermLineInfo));
             newRow += downwards;
@@ -883,6 +940,7 @@ void TerminalEmulator::resizeGrid(Grid &g, bool primary, bool active, int newRow
         for (int r = moverows; r < newRows; ++r) {
             newBuf[size_t(r)].cells.fill(blank, newCols);
             newBuf[size_t(r)].combining.clear();
+            newBuf[size_t(r)].links.clear();
             newBuf[size_t(r)].continuation = false;
             newInfo[r] = VTermLineInfo{};
         }
@@ -1097,6 +1155,7 @@ bool TerminalEmulator::lineView(qint64 globalLine, LineView &out) const
     out.cells = l.cells.constData();
     out.count = int(l.cells.size());
     out.combining = &l.combining;
+    out.links = l.links.size() >= l.cells.size() && !l.links.isEmpty() ? l.links.constData() : nullptr;
     out.continuation = l.continuation;
     return true;
 }
@@ -1115,6 +1174,7 @@ bool TerminalEmulator::line(qint64 globalLine, Line &out) const
         const Line &l = grid().row(int(globalLine - top));
         out.cells = QVector<Cell>(l.cells.constBegin(), l.cells.constEnd());
         out.combining = l.combining;
+        out.links = QVector<quint16>(l.links.constBegin(), l.links.constEnd());
         out.continuation = l.continuation;
         out.extent = l.extent;
     }
@@ -1221,6 +1281,72 @@ SearchMatch TerminalEmulator::find(const QString &query, qint64 fromLine, int fr
         }
     }
     return m;
+}
+
+}   // namespace Vox
+
+namespace Vox {
+
+// ---------- Links do programa (OSC 8) ----------
+
+// OSC 8 ; parâmetros ; endereço ST: abre um link (as próximas letras fazem parte dele);
+// endereço vazio fecha. O endereço só é guardado; abrir depende do usuário (Ctrl+clique) e das
+// regras de Vox::classifyLink.
+void TerminalEmulator::setHyperlink(const QByteArray &data)
+{
+    const int sep = data.indexOf(';');
+    const QByteArray uri = sep >= 0 ? data.mid(sep + 1) : QByteArray();
+    if (uri.isEmpty() || uri.size() > kMaxHyperlinkLength) {
+        m_penLink = 0;
+        return;
+    }
+    for (char c : uri)
+        if (uchar(c) < 0x20 || uchar(c) == 0x7f) {
+            m_penLink = 0;
+            return;
+        }
+    const QString target = QString::fromUtf8(uri);
+    const auto it = m_linkIds.constFind(target);
+    if (it != m_linkIds.constEnd()) {
+        m_penLink = it.value();
+        return;
+    }
+    if (m_links.size() >= 0xffff || m_linkBytes + target.size() * 2 > kMaxHyperlinkBytes) {
+        m_penLink = 0;                  // limite atingido: o texto aparece, sem link
+        return;
+    }
+    m_links.push_back(target);
+    m_linkBytes += target.size() * 2;
+    m_penLink = quint16(m_links.size());
+    m_linkIds.insert(target, m_penLink);
+}
+
+QString TerminalEmulator::hyperlink(quint16 id) const
+{
+    return id > 0 && id <= m_links.size() ? m_links[id - 1] : QString();
+}
+
+QString TerminalEmulator::hyperlinkAt(qint64 globalLine, int column, int *start, int *length) const
+{
+    LineView lv;
+    if (!lineView(globalLine, lv) || !lv.links || column < 0 || column >= lv.count)
+        return QString();
+    const quint16 id = lv.links[column];
+    if (!id)
+        return QString();
+    if (start || length) {
+        int a = column;
+        int b = column + 1;
+        while (a > 0 && lv.links[a - 1] == id)
+            --a;
+        while (b < lv.count && lv.links[b] == id)
+            ++b;
+        if (start)
+            *start = a;
+        if (length)
+            *length = b - a;
+    }
+    return hyperlink(id);
 }
 
 }   // namespace Vox

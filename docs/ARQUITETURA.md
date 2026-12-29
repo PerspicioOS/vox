@@ -1,4 +1,4 @@
-# Arquitetura do Vox 0.1.1
+# Arquitetura do Vox 0.1.3
 
 ```text
                         ┌──────────────────── QML (Perspicio UI) ───────────────────────┐
@@ -26,6 +26,9 @@
 | Processos | `core/ptyprocess.*` | Abre o PTY, inicia o programa (fork + setsid + execvp, sem shell intermediário), lê e escreve sem bloquear, informa o tamanho (TIOCSWINSZ → SIGWINCH), detecta o fim (pidfd), descobre o programa em primeiro plano (tcgetpgrp + /proc) e encerra com SIGHUP, recolhendo os processos (SIGKILL após 3 s se preciso) |
 | Motor de terminal | `core/terminalemulator.*` | libvterm (VTermState) interpreta a saída; o Vox guarda a grade da tela (anel de linhas), o histórico e as linhas alteradas; título, OSC 7, OSC 52, pesquisa e extração de texto |
 | Sessões | `core/terminalsession.*` | Uma aba: junta PTY e emulador, escolhe o shell, monta o ambiente (TERM=xterm-256color, COLORTERM=truecolor), título dinâmico, pasta atual |
+| Links | `core/links.*`, `ui/terminalview.cpp` (Ctrl+clique, sublinhado), `app/application.cpp` (`openLink`) | Endereços e caminhos no texto, links do programa (OSC 8, guardados por célula só nas linhas que têm link), regras para abrir sem executar nada |
+| Aviso de comando demorado | `core/commandtracker.*`, `core/terminalsession.cpp`, `app/notifier.*` | Tempo em primeiro plano (só o nome do programa); notificação pelo serviço da sessão (D-Bus local, padrão freedesktop); clicar mostra a aba |
+| Arrastar e soltar | `ui/terminalview.cpp`, `ui/inputmapping.cpp` (`shellQuote`, `dropText`) | Caminhos entre aspas para o shell; só aceita copiar/ligar, nunca mover |
 | Cores | `core/colorscheme.*` | Esquemas Perspicio (claro/escuro), Tango, Solarized; 256 cores e RGB |
 | Interface do terminal | `ui/terminalview.*`, `ui/boxdrawing.*` | Desenho da grade (QQuickPaintedItem), cursor, seleção, rolagem, pesquisa, mouse, método de entrada (acentos e teclas mortas) |
 | Atalhos e teclado | `ui/inputmapping.*`, `app/settings.*`, `qml/Main.qml` | Tecla → sequência do terminal; atalhos do Vox só com Ctrl+Shift, Ctrl+(+ − 0 PgUp PgDn) e F11 |
@@ -62,5 +65,7 @@ quando a pasta inicial está em "De onde o Vox foi aberto" (o padrão) e também
 - Menu principal no botão `⋯` (PHIG: opções secundárias); nova aba no `+`.
 - Clique direito = menu de contexto do Vox, **exceto** quando o programa usa o mouse (aí o clique
   é do programa; Shift+clique direito abre o menu).
-- Diferenças em relação aos atalhos do PHIG, por ser um terminal: Ctrl+C/X/V/A/F/W/Q e Esc **não**
+- Diferenças em relação aos atalhos do PHIG, por ser um terminal: Ctrl+X/A/F/W/Q e Esc **não**
   são do Vox (são do shell). Copiar, colar e localizar usam Ctrl+Shift, como em todo terminal Linux.
+  Desde a 0.1.3, com a opção "como no Windows" (padrão), Ctrl+C copia quando há seleção (sem
+  seleção, continua interrompendo) e Ctrl+V cola fora dos programas de tela cheia.

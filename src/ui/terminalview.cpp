@@ -2,11 +2,15 @@
 // Copyright (c) 2026 Perspicio OS
 #include "terminalview.h"
 
+#include "core/links.h"
 #include "core/terminalsession.h"
 #include "boxdrawing.h"
 #include "inputmapping.h"
 
 #include <QClipboard>
+#include <QDir>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QCursor>
 #include <QFontDatabase>
 #include <QFontMetricsF>
@@ -43,6 +47,8 @@ TerminalView::TerminalView(QQuickItem *parent)
     setFlag(ItemAcceptsInputMethod, true);
     setFlag(ItemHasContents, true);
     setAcceptedMouseButtons(Qt::AllButtons);
+    setFlag(ItemAcceptsDrops, true);
+    setAcceptHoverEvents(m_openLinks);
     setFillColor(Qt::transparent);
     setOpaquePainting(false);
     setAntialiasing(true);
@@ -89,7 +95,7 @@ void TerminalView::setSession(TerminalSession *session)
         connect(m_session, &TerminalSession::contentChanged, this, &TerminalView::onContentChanged);
         connect(m_session, &TerminalSession::scrolledIntoHistory, this, &TerminalView::onScrolledIntoHistory);
         connect(m_session, &TerminalSession::modesChanged, this, [this] {
-            setAcceptHoverEvents(m_emu && m_emu->mouseMode() == VTERM_PROP_MOUSE_MOVE);
+            updateHoverAcceptance();
             if (m_emu && m_emu->altScreen() && m_scrollOffset != 0) {
                 m_scrollOffset = 0;
                 emit scrollChanged();
@@ -190,6 +196,31 @@ void TerminalView::setConfirmPaste(bool on)
     emit appearanceChanged();
 }
 
+void TerminalView::setWindowsClipboardKeys(bool on)
+{
+    if (on == m_windowsClipboard)
+        return;
+    m_windowsClipboard = on;
+    emit behaviorChanged();
+}
+
+void TerminalView::setOpenLinks(bool on)
+{
+    if (on == m_openLinks)
+        return;
+    m_openLinks = on;
+    if (!on)
+        clearLinkHover();
+    updateHoverAcceptance();
+    emit behaviorChanged();
+}
+
+void TerminalView::updateHoverAcceptance()
+{
+    // O mouse parado em cima de um link (com Ctrl) só é acompanhado com a opção ligada
+    setAcceptHoverEvents(m_openLinks || (m_emu && m_emu->mouseMode() == VTERM_PROP_MOUSE_MOVE));
+}
+
 void TerminalView::setHorizontalPadding(qreal p)
 {
     if (qFuzzyCompare(p, m_padX)) return;
@@ -276,6 +307,8 @@ void TerminalView::setScrollOffset(int offset)
         return;
     m_scrollOffset = offset;
     emit scrollChanged();
+    if (m_hoverLink.valid)
+        updateLinkHover(m_hoverPos, QGuiApplication::queryKeyboardModifiers());
     updateAll();
 }
 
@@ -300,6 +333,8 @@ void TerminalView::onContentChanged()
 {
     if (!m_emu)
         return;
+    if (m_hoverLink.valid)              // o texto embaixo do mouse pode ter mudado
+        updateLinkHover(m_hoverPos, QGuiApplication::queryKeyboardModifiers());
     if (m_scrollOffset > maxScrollOffset())
         m_scrollOffset = maxScrollOffset();
     if (m_emu->scrollbackCount() != m_lastScrollbackCount) {
@@ -621,6 +656,22 @@ void TerminalView::paint(QPainter *p)
         }
     }
 
+    // Link sob o mouse com Ctrl: sublinhado na cor de destaque
+    if (m_hoverLink.valid) {
+        QColor lc = m_highlightColor;
+        lc.setAlpha(255);
+        p->setPen(QPen(lc, 1.5));
+        for (int r = firstRow; r <= lastRow; ++r) {
+            const qint64 g = top + r;
+            if (g < m_hoverLink.start.line || g > m_hoverLink.end.line)
+                continue;
+            const int c0 = g == m_hoverLink.start.line ? m_hoverLink.start.col : 0;
+            const int c1 = g == m_hoverLink.end.line ? m_hoverLink.end.col : cols - 1;
+            const qreal uy = m_padY + r * m_cellH + m_cellH - 1.5;
+            p->drawLine(QPointF(m_padX + c0 * m_cellW, uy), QPointF(m_padX + (c1 + 1) * m_cellW, uy));
+        }
+    }
+
     // 5) Cursor
     const int viewRow = m_emu->cursorRow() + m_scrollOffset;
     m_cursorViewRow = -1;
@@ -730,6 +781,25 @@ void TerminalView::keyPressEvent(QKeyEvent *event)
         return;
     }
     const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
+
+    if (event->key() == Qt::Key_Control)
+        updateLinkHover(m_hoverPos, Qt::ControlModifier);
+
+    // Ctrl+C (com seleção) e Ctrl+V como no Windows, se ligado
+    switch (windowsClipboardKey(event->key(), event->modifiers(), m_windowsClipboard, m_selActive,
+                                m_emu->altScreen())) {
+    case ClipboardKey::Copy:
+        copySelection();
+        clearSelection();
+        event->accept();
+        return;
+    case ClipboardKey::Paste:
+        paste(false, m_confirmPaste);
+        event->accept();
+        return;
+    case ClipboardKey::None:
+        break;
+    }
 
     // Rolagem do histórico pelo teclado (não vai para o programa)
     if (mods == Qt::ShiftModifier && (event->key() == Qt::Key_PageUp || event->key() == Qt::Key_PageDown)) {
@@ -857,6 +927,17 @@ void TerminalView::mousePressEvent(QMouseEvent *event)
     const QPointF pos = event->position();
     const Qt::KeyboardModifiers mods = event->modifiers();
 
+    // Ctrl+clique num link: abre (antes do programa, mesmo nos que usam o mouse)
+    if (event->button() == Qt::LeftButton && m_openLinks
+        && (mods & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::ControlModifier) {
+        const LinkHit hit = linkAtGrid(posAt(pos, false));
+        if (hit.valid) {
+            emit linkActivated(hit.target, hit.text, hit.fromProgram);
+            event->accept();
+            return;
+        }
+    }
+
     if (forwardMouseToProgram(mods)) {
         int row, col;
         const int btn = vtermButton(event->button());
@@ -969,6 +1050,8 @@ void TerminalView::mouseReleaseEvent(QMouseEvent *event)
 
 void TerminalView::hoverMoveEvent(QHoverEvent *event)
 {
+    m_hoverPos = event->position();
+    updateLinkHover(m_hoverPos, event->modifiers());
     if (m_emu && m_emu->mouseMode() == VTERM_PROP_MOUSE_MOVE && !m_mouseButtonsToProgram
         && forwardMouseToProgram(event->modifiers())) {
         int row, col;
@@ -1198,4 +1281,228 @@ bool TerminalView::findNext(bool backward)
     emit searchChanged();
     updateAll();
     return m.valid();
+}
+
+// ---------- Links ----------
+
+void TerminalView::hoverLeaveEvent(QHoverEvent *event)
+{
+    m_hoverPos = QPointF(-1, -1);
+    clearLinkHover();
+    QQuickPaintedItem::hoverLeaveEvent(event);
+}
+
+void TerminalView::keyReleaseEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Control)
+        clearLinkHover();
+    QQuickPaintedItem::keyReleaseEvent(event);
+}
+
+TerminalView::LinkHit TerminalView::linkAtGrid(const GridPos &pos) const
+{
+    LinkHit hit;
+    if (!m_emu || pos.col < 0 || pos.col >= m_emu->columns())
+        return hit;
+    LineView lv;
+    if (!m_emu->lineView(pos.line, lv) || pos.col >= lv.count)
+        return hit;
+
+    // 1) Link criado pelo programa (OSC 8)
+    int s = 0, len = 0;
+    const QString programLink = m_emu->hyperlinkAt(pos.line, pos.col, &s, &len);
+    if (!programLink.isEmpty()) {
+        hit.valid = true;
+        hit.target = programLink;
+        hit.fromProgram = true;
+        hit.start = {pos.line, s};
+        hit.end = {pos.line, s + len - 1};
+        hit.text = m_emu->text(pos.line, s, pos.line, s + len - 1);
+        return hit;
+    }
+
+    // 2) Endereço ou caminho escrito no texto: junta a linha lógica (linhas quebradas)
+    constexpr int kMaxLines = 40;
+    qint64 first = pos.line;
+    for (int i = 0; i < kMaxLines && first > m_emu->firstLine(); ++i) {
+        LineView v;
+        if (!m_emu->lineView(first, v) || !v.continuation)
+            break;
+        --first;
+    }
+    qint64 last = pos.line;
+    for (int i = 0; i < kMaxLines; ++i) {
+        LineView v;
+        if (!m_emu->lineView(last + 1, v) || !v.continuation)
+            break;
+        ++last;
+    }
+    QString text;
+    QVector<GridPos> where;             // posição de cada QChar do texto
+    int index = -1;
+    for (qint64 g = first; g <= last; ++g) {
+        QVector<int> cols;
+        const QString t = m_emu->lineText(g, &cols);
+        for (int i = 0; i < t.size(); ++i) {
+            const int col = i < cols.size() ? cols[i] : 0;
+            if (g == pos.line && index < 0) {
+                LineView v;
+                const bool wide = m_emu->lineView(g, v) && col < v.count && v.cells[col].width == 2;
+                if (col == pos.col || (wide && col + 1 == pos.col))
+                    index = int(text.size());
+            }
+            text += t.at(i);
+            where << GridPos{g, col};
+        }
+    }
+    if (index < 0)
+        return hit;
+
+    TextLink found;
+    for (const TextLink &u : findUrls(text))
+        if (index >= u.start && index < u.start + u.length) {
+            found = u;
+            break;
+        }
+    if (!found.valid()) {
+        const TextLink p = pathCandidateAt(text, index);
+        if (p.valid()) {
+            const QString cwd = m_session ? m_session->currentDirectory() : QString();
+            const QString abs = resolvePath(p.target, cwd, QDir::homePath());
+            if (!abs.isEmpty()) {
+                found = p;
+                found.target = abs;
+            }
+        }
+    }
+    if (!found.valid())
+        return hit;
+    hit.valid = true;
+    hit.target = found.target;
+    hit.text = text.mid(found.start, found.length);
+    hit.start = where[found.start];
+    hit.end = where[found.start + found.length - 1];
+    LineView v;
+    if (m_emu->lineView(hit.end.line, v) && hit.end.col < v.count && v.cells[hit.end.col].width == 2)
+        ++hit.end.col;
+    return hit;
+}
+
+void TerminalView::updateLinkHover(const QPointF &pos, Qt::KeyboardModifiers mods)
+{
+    if (!m_openLinks || !m_emu || pos.x() < 0 || !(mods & Qt::ControlModifier)
+        || (mods & (Qt::ShiftModifier | Qt::AltModifier))) {
+        clearLinkHover();
+        return;
+    }
+    const LinkHit hit = linkAtGrid(posAt(pos, false));
+    const bool same = hit.valid == m_hoverLink.valid && hit.start.line == m_hoverLink.start.line
+                      && hit.start.col == m_hoverLink.start.col && hit.end.line == m_hoverLink.end.line
+                      && hit.end.col == m_hoverLink.end.col && hit.target == m_hoverLink.target;
+    if (same)
+        return;
+    m_hoverLink = hit;
+    setCursor(hit.valid ? Qt::PointingHandCursor : Qt::IBeamCursor);
+    updateAll();
+}
+
+void TerminalView::clearLinkHover()
+{
+    if (!m_hoverLink.valid)
+        return;
+    m_hoverLink = LinkHit();
+    setCursor(Qt::IBeamCursor);
+    updateAll();
+}
+
+bool TerminalView::isInHoverLink(qint64 line, int col) const
+{
+    if (!m_hoverLink.valid)
+        return false;
+    const auto before = [](qint64 l1, int c1, qint64 l2, int c2) { return l1 < l2 || (l1 == l2 && c1 < c2); };
+    return !before(line, col, m_hoverLink.start.line, m_hoverLink.start.col)
+           && !before(m_hoverLink.end.line, m_hoverLink.end.col, line, col);
+}
+
+QVariantMap TerminalView::linkAt(qreal x, qreal y)
+{
+    QVariantMap m;
+    const LinkHit hit = linkAtGrid(posAt(QPointF(x, y), false));
+    if (!hit.valid)
+        return m;
+    m.insert(QStringLiteral("target"), hit.target);
+    m.insert(QStringLiteral("text"), hit.text);
+    m.insert(QStringLiteral("fromProgram"), hit.fromProgram);
+    return m;
+}
+
+// ---------- Arrastar e soltar (do Fine, por exemplo) ----------
+
+static Qt::DropAction safeDropAction(Qt::DropActions possible)
+{
+    // Nunca aceita "mover": o gerenciador de arquivos apagaria o original depois de soltar
+    if (possible & Qt::CopyAction)
+        return Qt::CopyAction;
+    if (possible & Qt::LinkAction)
+        return Qt::LinkAction;
+    return Qt::IgnoreAction;
+}
+
+void TerminalView::dragEnterEvent(QDragEnterEvent *event)
+{
+    const QMimeData *md = event->mimeData();
+    const Qt::DropAction action = safeDropAction(event->possibleActions());
+    if (!m_session || !md || (!md->hasUrls() && !md->hasText()) || action == Qt::IgnoreAction) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(action);
+    event->accept();
+}
+
+void TerminalView::dragMoveEvent(QDragMoveEvent *event)
+{
+    const Qt::DropAction action = safeDropAction(event->possibleActions());
+    if (!m_session || action == Qt::IgnoreAction) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(action);
+    event->accept();
+}
+
+void TerminalView::dropEvent(QDropEvent *event)
+{
+    const QMimeData *md = event->mimeData();
+    const Qt::DropAction action = safeDropAction(event->possibleActions());
+    if (!m_session || !md || action == Qt::IgnoreAction) {
+        event->ignore();
+        return;
+    }
+    if (md->hasUrls()) {
+        QStringList urls;
+        for (const QUrl &u : md->urls())
+            urls << u.toString(QUrl::FullyEncoded);
+        dropUrls(urls);
+    } else if (md->hasText()) {
+        // Texto solto: as mesmas regras de colar (pergunta antes de várias linhas)
+        const PasteAnalysis a = analyzePaste(md->text());
+        if (m_confirmPaste && a.needsConfirmation())
+            emit pasteNeedsConfirmation(a.text, a.lines, a.hadControlChars);
+        else
+            pasteConfirmed(a.text);
+    }
+    event->setDropAction(action);
+    event->accept();
+    forceActiveFocus(Qt::OtherFocusReason);
+}
+
+void TerminalView::dropUrls(const QStringList &urls)
+{
+    int rejected = 0;
+    const QString text = dropText(urls, &rejected);
+    if (!text.isEmpty())
+        pasteConfirmed(text);
+    if (rejected > 0)
+        emit dropRejected(rejected);
 }

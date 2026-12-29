@@ -1,3 +1,17 @@
+vox (0.1.3) unstable; urgency=medium
+
+  * Ctrl+C (com seleção) copia e Ctrl+V cola, como no Windows; sem seleção,
+    Ctrl+C continua interrompendo. Desligável nas configurações.
+  * Ctrl+clique abre endereços, arquivos, pastas e links criados pelos
+    programas (OSC 8). Nada é executado: programas abrem a pasta onde estão;
+    links com texto diferente do endereço pedem confirmação.
+  * Arrastar arquivos para o terminal cola os caminhos entre aspas, sem
+    nunca mover os originais.
+  * Aviso do sistema quando um comando demorado termina numa aba fora de
+    vista (só o nome do programa e o tempo).
+
+ -- Perspicio OS <contato@perspicio.invalid>  Tue, 29 Dec 2026 10:30:00 -0300
+
 vox (0.1.2) unstable; urgency=medium
 
   * Automated Debian builds and cryptographically verified build

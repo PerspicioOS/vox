@@ -334,6 +334,44 @@ GlassWindow {
                             }
                         }
 
+                        Heading { text: qsTr("TECLADO E MOUSE") }
+                        SettingRow {
+                            text: qsTr("Ctrl+C e Ctrl+V como no Windows")
+                            description: qsTr("Com texto selecionado, Ctrl+C copia; sem seleção, interrompe o programa. Ctrl+V cola, exceto no vim, no nano e em outros programas de tela cheia.")
+                            SettingSwitch {
+                                checked: Settings.windowsClipboardKeys
+                                Accessible.name: qsTr("Ctrl+C e Ctrl+V como no Windows")
+                                onToggled: c => Settings.windowsClipboardKeys = c
+                            }
+                        }
+                        Line {}
+                        SettingRow {
+                            text: qsTr("Abrir links com Ctrl+clique")
+                            description: qsTr("Endereços da web, pastas e arquivos que aparecem no terminal. Programas nunca são executados: o Vox abre a pasta onde eles estão.")
+                            SettingSwitch {
+                                checked: Settings.openLinks
+                                Accessible.name: qsTr("Abrir links com Ctrl+clique")
+                                onToggled: c => Settings.openLinks = c
+                            }
+                        }
+
+                        Heading { text: qsTr("AVISOS") }
+                        SettingRow {
+                            text: qsTr("Avisar quando um comando demorado terminar")
+                            description: qsTr("Só quando a aba não está à vista. O aviso mostra o nome do programa e o tempo, nunca o comando inteiro.")
+                            OptionSelector {
+                                options: [
+                                    { value: 0, text: qsTr("Nunca") },
+                                    { value: 10, text: qsTr("Depois de 10 segundos") },
+                                    { value: 30, text: qsTr("Depois de 30 segundos") },
+                                    { value: 60, text: qsTr("Depois de 1 minuto") },
+                                    { value: 300, text: qsTr("Depois de 5 minutos") }
+                                ]
+                                value: Settings.notifyAfterSeconds
+                                onActivated: v => Settings.notifyAfterSeconds = v
+                            }
+                        }
+
                         Heading { text: qsTr("HISTÓRICO") }
                         SettingRow {
                             text: qsTr("Linhas guardadas")
@@ -395,7 +433,7 @@ GlassWindow {
                             Layout.fillWidth: true
                             Layout.topMargin: 14
                             Layout.bottomMargin: 6
-                            text: qsTr("Clique num atalho e pressione a nova combinação. Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+L e Ctrl+R são sempre do terminal.")
+                            text: qsTr("Clique num atalho e pressione a nova combinação. Ctrl+D, Ctrl+Z, Ctrl+L e Ctrl+R são sempre do terminal; Ctrl+C e Ctrl+V seguem a opção em Comportamento.")
                             color: Theme.subtext
                             font.pixelSize: Theme.fontSmall
                             wrapMode: Text.Wrap

@@ -2,10 +2,16 @@
 // Copyright (c) 2026 Perspicio OS
 #include "application.h"
 
+#include "notifier.h"
+
 #include "core/colorscheme.h"
+#include "core/links.h"
 #include "core/terminalsession.h"
 
 #include <QClipboard>
+#include <QDesktopServices>
+#include <QSysInfo>
+#include <QUrl>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -267,4 +273,69 @@ void VoxApp::alertWindow(QObject *window)
 {
     if (auto *w = qobject_cast<QWindow *>(window); w && !w->isActive())
         w->alert(0);
+}
+
+// ---------- Links e avisos ----------
+
+QString VoxApp::openLink(const QString &target)
+{
+    const Vox::LinkAction a = Vox::classifyLink(target, QSysInfo::machineHostName());
+    switch (a.kind) {
+    case Vox::LinkAction::Refuse:
+        return target.startsWith(QLatin1Char('/')) || target.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)
+                   ? tr("Esse arquivo não existe neste computador.")
+                   : tr("O Vox não abre esse tipo de endereço.");
+    case Vox::LinkAction::OpenUrl:
+        return QDesktopServices::openUrl(QUrl(a.target, QUrl::StrictMode))
+                   ? QString() : tr("Nenhum aplicativo para abrir esse endereço.");
+    case Vox::LinkAction::OpenFile:
+    case Vox::LinkAction::OpenFolder:
+        return QDesktopServices::openUrl(QUrl::fromLocalFile(a.target))
+                   ? QString() : tr("Nenhum aplicativo para abrir esse arquivo.");
+    case Vox::LinkAction::OpenContainingFolder:
+        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(a.target)))
+            return tr("Nenhum aplicativo para abrir a pasta.");
+        return tr("Por segurança, o Vox abriu a pasta do programa em vez de executá-lo.");
+    }
+    return QString();
+}
+
+QString VoxApp::displayLink(const QString &target) const
+{
+    const QUrl url(target);
+    if (url.isLocalFile())
+        return url.toLocalFile();
+    // Mostra o endereço com letras de verdade, mas sem esconder nada (espaços e controles codificados)
+    return url.isValid() ? url.toDisplayString(QUrl::EncodeSpaces | QUrl::EncodeUnicode) : target;
+}
+
+Notifier *VoxApp::notifier()
+{
+    if (!m_notifier) {
+        m_notifier = new Notifier(this);
+        connect(m_notifier, &Notifier::activated, this, [this](QObject *tab, const QString &token) {
+            // Wayland: a permissão do desktop para trazer a janela para frente
+            if (!token.isEmpty())
+                qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
+            emit notificationActivated(tab);
+        });
+    }
+    return m_notifier;
+}
+
+void VoxApp::notifyCommandFinished(QObject *window, QObject *tab, const QString &program,
+                                   const QString &durationText)
+{
+    const QString name = program.isEmpty() ? tr("O comando") : QStringLiteral("«%1»").arg(program);
+    const bool sent = notifier()->notify(tr("Comando concluído"),
+                                         tr("%1 terminou depois de %2.").arg(name, durationText), tab);
+    if (!sent)
+        alertWindow(window);
+    else if (auto *w = qobject_cast<QWindow *>(window); w && !w->isActive())
+        w->alert(0);
+}
+
+bool VoxApp::linkNeedsConfirmation(const QString &visibleText, const QString &target) const
+{
+    return Vox::linkTextDiffersFromTarget(visibleText, target);
 }

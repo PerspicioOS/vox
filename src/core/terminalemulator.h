@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -57,6 +58,9 @@ struct Line {
     QStringList combining;      // caracteres combinados raros (só existe quando usado)
     bool continuation = false;  // esta linha continua a anterior (quebra automática)
     int extent = 0;             // (tela) colunas [extent, fim) estão vazias com fundo padrão
+    // Links criados pelo programa (OSC 8): número do link de cada célula (0 = nenhum). Só existe
+    // nas linhas que têm algum link, para não gastar memória nas outras.
+    QVector<quint16> links;
 };
 
 // Acesso sem cópia a uma linha (para o desenho). Válido até a próxima alteração do emulador.
@@ -64,6 +68,7 @@ struct LineView {
     const Cell *cells = nullptr;
     int count = 0;
     const QStringList *combining = nullptr;
+    const quint16 *links = nullptr;     // nulo = nenhum link nesta linha; senão, 'count' números
     bool continuation = false;
 };
 
@@ -145,6 +150,13 @@ public:
     bool takeDamage(int &firstRow, int &lastRow, bool &full);
     QString reportedDirectory() const { return m_reportedDir; }   // OSC 7
 
+    // Links criados pelo programa (OSC 8, como em "ls --hyperlink"): endereço do link na
+    // posição, ou vazio. 'start'/'length' (opcionais) = colunas do trecho com o mesmo link.
+    QString hyperlinkAt(qint64 globalLine, int column, int *start = nullptr, int *length = nullptr) const;
+    QString hyperlink(quint16 id) const;
+    static constexpr int kMaxHyperlinkLength = 2048;        // endereços maiores são ignorados
+    static constexpr int kMaxHyperlinkBytes = 4 * 1024 * 1024;   // memória máxima para endereços
+
 signals:
     void outputReady(const QByteArray &data);    // vai para o programa
     void contentChanged();
@@ -210,6 +222,12 @@ private:
     QByteArray m_titleBuffer;
     QString m_title;
     QByteArray m_oscBuffer;
+    // OSC 8: endereços já vistos (o número é a posição + 1), caneta atual
+    std::vector<QString> m_links;
+    QHash<QString, quint16> m_linkIds;
+    qint64 m_linkBytes = 0;
+    quint16 m_penLink = 0;
+    void setHyperlink(const QByteArray &params);
     QString m_reportedDir;
     QByteArray m_selectionBuffer;
     char m_selectionScratch[4096];

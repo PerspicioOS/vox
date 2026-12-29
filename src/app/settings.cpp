@@ -163,6 +163,27 @@ QString Settings::clipboardAccess() const
 }
 void Settings::setClipboardAccess(const QString &v) { set("behavior/clipboardAccess", pick(v, {"ask", "deny"}, "ask")); }
 
+bool Settings::windowsClipboardKeys() const { return m_s.value(QStringLiteral("behavior/windowsClipboardKeys"), true).toBool(); }
+void Settings::setWindowsClipboardKeys(bool v) { set("behavior/windowsClipboardKeys", v); }
+
+bool Settings::openLinks() const { return m_s.value(QStringLiteral("behavior/openLinks"), true).toBool(); }
+void Settings::setOpenLinks(bool v) { set("behavior/openLinks", v); }
+
+// Só valores da lista (os que aparecem nas configurações)
+static int pickSeconds(int v)
+{
+    static const int allowed[] = {0, 10, 30, 60, 300};
+    for (int a : allowed)
+        if (v == a)
+            return v;
+    return 10;
+}
+int Settings::notifyAfterSeconds() const
+{
+    return pickSeconds(m_s.value(QStringLiteral("behavior/notifyAfterSeconds"), 10).toInt());
+}
+void Settings::setNotifyAfterSeconds(int v) { set("behavior/notifyAfterSeconds", pickSeconds(v)); }
+
 // ---------- Atalhos ----------
 
 QVariantList Settings::shortcutActions() const

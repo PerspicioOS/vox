@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Vox VERSION 0.1.2 LANGUAGES C CXX)
+project(Vox VERSION 0.1.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 option(VOX_BUILD_TESTS "Compilar os testes automáticos" ON)
 option(VOX_BUILD_BENCH "Compilar o voxbench (medições de desempenho)" OFF)
 
-find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
+find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 DBus)
 find_package(PkgConfig REQUIRED)
 # Motor de emulação: libvterm (licença MIT), pacote libvterm-dev no Debian
 pkg_check_modules(VTERM REQUIRED IMPORTED_TARGET vterm>=0.3)
@@ -21,6 +21,8 @@ qt_standard_project_setup(REQUIRES 6.7)
 add_library(voxcore STATIC
     src/core/ptyprocess.h src/core/ptyprocess.cpp
     src/core/terminalemulator.h src/core/terminalemulator.cpp
+    src/core/links.h src/core/links.cpp
+    src/core/commandtracker.h src/core/commandtracker.cpp
     src/core/colorscheme.h src/core/colorscheme.cpp
     src/ui/inputmapping.h src/ui/inputmapping.cpp
     src/ui/boxdrawing.h src/ui/boxdrawing.cpp
@@ -42,6 +44,7 @@ qt_add_qml_module(vox
         src/ui/iconprovider.h src/ui/iconprovider.cpp
         src/app/settings.h src/app/settings.cpp
         src/app/application.h src/app/application.cpp
+        src/app/notifier.h src/app/notifier.cpp
     QML_FILES
         qml/Main.qml
         qml/TerminalTab.qml
@@ -65,7 +68,7 @@ qt_add_resources(vox icons
 target_include_directories(vox PRIVATE src src/app src/core src/ui)
 
 target_link_libraries(vox PRIVATE
-    voxcore Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+    voxcore Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
 
 # A aparência (tema, janela Liquid Glass com desfoque do KWin, barra de título, botões, menus,
 # diálogos, avisos, barra lateral) vem do módulo QML Perspicio.UI (pacote

@@ -23,7 +23,7 @@ GlassWindow {
     property bool forceClose: false
     property real zoom: 0
     readonly property bool modalOpen: confirmDialog.opened || nameDialog.opened || aboutDialog.opened
-                                      || pasteDialog.opened || clipboardDialog.opened
+                                      || pasteDialog.opened || clipboardDialog.opened || linkDialog.opened
 
     // Esquemas com fundo próprio (Solarized) decidem se a janela é clara ou escura
     readonly property color schemeBg: VoxApp.schemeBackground(Settings.colorScheme, Theme.dark)
@@ -71,8 +71,20 @@ GlassWindow {
         tab.session.sessionFinished.connect(() => win.sessionEnded(tab))
         tab.session.bell.connect(() => VoxApp.alertWindow(win))
         tab.session.clipboardWriteRequested.connect(text => win.askClipboard(text))
-        tab.contextMenuRequested.connect((x, y) => contextMenu.popup(tab.view, x, y))
+        tab.contextMenuRequested.connect((x, y) => {
+            contextMenu.link = tab.view.linkAt(x, y)
+            contextMenu.popup(tab.view, x, y)
+        })
         tab.pasteNeedsConfirmation.connect((text, lines, ctrl) => win.askPaste(tab, text, lines, ctrl))
+        tab.linkActivated.connect((target, text, fromProgram) => win.openLink(target, text, fromProgram))
+        tab.dropRejected.connect(count => toast.show(count === 1
+            ? qsTr("Um item não foi colado: o nome tem caracteres de controle.")
+            : qsTr("%1 itens não foram colados: os nomes têm caracteres de controle.").arg(count)))
+        // Comando demorado terminou com a aba fora de vista (outra aba ou outra janela na frente)
+        tab.session.commandFinished.connect((program, seconds, durationText) => {
+            if (!(win.active && tab === win.currentTab))
+                VoxApp.notifyCommandFinished(win, tab, program, durationText)
+        })
         const list = tabs.slice()
         list.push(tab)
         tabs = list
@@ -172,6 +184,25 @@ GlassWindow {
         pasteDialog.openWith(qsTr("Colar no terminal?"), msg, qsTr("Colar"))
     }
 
+    // Ctrl+clique num link. Links criados por um programa podem mostrar um texto e apontar para
+    // outro endereço: aí o Vox mostra o endereço real e pergunta.
+    function openLink(target, text, fromProgram) {
+        if (fromProgram && VoxApp.linkNeedsConfirmation(text, target)) {
+            linkDialog.pending = target
+            // O texto vem do programa: "<" seguido de um espaço invisível não vira formatação (HTML),
+            // que poderia esconder o endereço real
+            const shown = (text.length > 60 ? text.substring(0, 60) + "…" : text).trim().replace(/</g, "<\u200b")
+            linkDialog.openWith(qsTr("Abrir este endereço?"),
+                // Numa passada só: o texto pode conter "%1" ou "%2"
+                qsTr("O texto «%1» leva para:\n%2").replace(/%[12]/g,
+                    m => m === "%1" ? shown : VoxApp.displayLink(target)),
+                qsTr("Abrir"))
+            return
+        }
+        const msg = VoxApp.openLink(target)
+        if (msg !== "") toast.show(msg)
+    }
+
     function askClipboard(text) {
         if (Settings.clipboardAccess === "deny") {
             toast.show(qsTr("Um programa tentou copiar para a área de transferência. Bloqueado."))
@@ -209,6 +240,18 @@ GlassWindow {
 
     onActiveChanged: if (active && !modalOpen) focusTerminal()
 
+    // Clicaram no aviso de "comando concluído": mostra a aba
+    Connections {
+        target: VoxApp
+        function onNotificationActivated(tab) {
+            const i = win.tabs.indexOf(tab)
+            if (i < 0) return
+            win.setCurrent(i)
+            win.raise()
+            win.requestActivate()
+        }
+    }
+
     // ---------- Atalhos ----------
     // Só Ctrl+Shift, Ctrl+(+ − 0 PgUp PgDn) e F11: Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+L, Ctrl+R… ficam com o shell.
     component ActionShortcut: Shortcut {
@@ -240,7 +283,15 @@ GlassWindow {
     // ---------- Menus ----------
     GlassMenu {
         id: contextMenu
+        property var link: ({})
+        readonly property bool hasLink: link !== null && link.target !== undefined
         onClosed: win.focusTerminal()
+        GlassMenuItem { text: VoxApp.isDirectory(contextMenu.link.target || "") ? qsTr("Abrir pasta") : qsTr("Abrir link")
+                        visible: contextMenu.hasLink
+                        onTriggered: win.openLink(contextMenu.link.target, contextMenu.link.text, contextMenu.link.fromProgram) }
+        GlassMenuItem { text: qsTr("Copiar endereço do link"); visible: contextMenu.hasLink
+                        onTriggered: VoxApp.copyToClipboard(contextMenu.link.target) }
+        GlassMenuSeparator { visible: contextMenu.hasLink }
         GlassMenuItem { text: qsTr("Copiar"); enabled: win.currentTab && win.currentTab.view.hasSelection
                         onTriggered: win.copy() }
         GlassMenuItem { text: qsTr("Colar"); onTriggered: win.paste() }
@@ -323,6 +374,15 @@ GlassWindow {
         danger: false
         cancelText: qsTr("Bloquear")
         onConfirmed: { VoxApp.copyToClipboard(pending); pending = "" }
+        onCanceled: pending = ""
+        onClosed: win.focusTerminal()
+    }
+
+    ConfirmDialog {
+        id: linkDialog
+        property string pending
+        danger: false
+        onConfirmed: { const msg = VoxApp.openLink(pending); pending = ""; if (msg !== "") toast.show(msg) }
         onCanceled: pending = ""
         onClosed: win.focusTerminal()
     }

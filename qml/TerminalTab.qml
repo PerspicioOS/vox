@@ -16,11 +16,14 @@ Item {
 
     signal contextMenuRequested(real x, real y)
     signal pasteNeedsConfirmation(string text, int lines, bool hadControlChars)
+    signal linkActivated(string target, string text, bool fromProgram)
+    signal dropRejected(int count)
 
     TerminalSession {
         id: session
         shell: Settings.shell
         scrollbackLimit: Settings.scrollbackLines
+        notifyAfterSeconds: Settings.notifyAfterSeconds
     }
 
     TerminalView {
@@ -36,6 +39,8 @@ Item {
         cursorStyle: Settings.cursorShape
         cursorBlink: Settings.cursorBlink && !Theme.reduceMotion
         confirmPaste: Settings.confirmPaste
+        windowsClipboardKeys: Settings.windowsClipboardKeys
+        openLinks: Settings.openLinks
         selectionColor: Theme.selected
         highlightColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.6)
 
@@ -45,6 +50,8 @@ Item {
 
         onContextMenuRequested: (x, y) => tab.contextMenuRequested(x, y)
         onPasteNeedsConfirmation: (text, lines, ctrl) => tab.pasteNeedsConfirmation(text, lines, ctrl)
+        onLinkActivated: (target, text, fromProgram) => tab.linkActivated(target, text, fromProgram)
+        onDropRejected: count => tab.dropRejected(count)
     }
 
     // Indicador de rolagem do histórico: fino e discreto; aparece ao rolar ou com o mouse por perto

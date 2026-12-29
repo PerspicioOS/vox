@@ -36,6 +36,11 @@ class Settings : public QObject
     Q_PROPERTY(QString newTabDirectory READ newTabDirectory WRITE setNewTabDirectory NOTIFY changed)   // current, home, start
     Q_PROPERTY(bool confirmPaste READ confirmPaste WRITE setConfirmPaste NOTIFY changed)
     Q_PROPERTY(QString clipboardAccess READ clipboardAccess WRITE setClipboardAccess NOTIFY changed)   // ask, deny
+    // Ctrl+C copia (com seleção) e Ctrl+V cola, como no Windows
+    Q_PROPERTY(bool windowsClipboardKeys READ windowsClipboardKeys WRITE setWindowsClipboardKeys NOTIFY changed)
+    Q_PROPERTY(bool openLinks READ openLinks WRITE setOpenLinks NOTIFY changed)        // Ctrl+clique abre links
+    // Avisar quando um comando demorado termina numa aba fora de vista: segundos (0 = não avisar)
+    Q_PROPERTY(int notifyAfterSeconds READ notifyAfterSeconds WRITE setNotifyAfterSeconds NOTIFY changed)
 
     // Atalhos (a revisão muda sempre que algum atalho muda, para o QML religar)
     Q_PROPERTY(int shortcutsRevision READ shortcutsRevision NOTIFY shortcutsChanged)
@@ -80,6 +85,12 @@ public:
     void setConfirmPaste(bool v);
     QString clipboardAccess() const;
     void setClipboardAccess(const QString &v);
+    bool windowsClipboardKeys() const;
+    void setWindowsClipboardKeys(bool v);
+    bool openLinks() const;
+    void setOpenLinks(bool v);
+    int notifyAfterSeconds() const;
+    void setNotifyAfterSeconds(int v);
 
     int shortcutsRevision() const { return m_shortcutsRevision; }
     QVariantList shortcutActions() const;

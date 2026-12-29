@@ -10,6 +10,7 @@ carregadas em tempo de execução. Nenhuma impõe condição extra à distribui�
 |---|---|---|---|
 | `libvterm0` (0.3.3) | emulação do terminal | MIT | — |
 | `libqt6core6`, `libqt6gui6`, `libqt6qml6`, `libqt6quick6`, `libqt6quickcontrols2-6` (≥ 6.7) | interface | LGPL-3 / GPL-2 / GPL-3 (Qt) | ligação dinâmica, como no Fine e no Iris: o MIT do Vox continua valendo |
+| `libqt6dbus6` (≥ 6.7) | aviso de comando concluído (serviço de notificações da sessão) | LGPL-3 (Qt) | parte do qt6-base; só conversa com a sessão local |
 | `qml6-module-qtquick`, `-controls`, `-layouts`, `-window`, `-templates`, `qml6-module-qtqml-workerscript` | módulos QML | idem (Qt) | — |
 | `qml6-module-perspicio-ui` (≥ 0.1.0, << 0.2~) | aparência (tema, janela, menus, diálogos…) | MIT | biblioteca do ecossistema; **não** é copiada para o Vox |
 | `qt6-svg-plugins` | ícone SVG na janela "Sobre" | Qt | — |
@@ -27,7 +28,7 @@ KDE Frameworks diretamente.
 
 `debhelper` (≥ 13), `cmake` (≥ 3.21), `ninja-build`, `pkg-config`, `qt6-base-dev`,
 `qt6-declarative-dev`, `qt6-declarative-dev-tools`, `libvterm-dev` (≥ 0.3),
-`qml6-module-perspicio-ui`. Testes: Qt Test (vem em `qt6-base-dev`).
+`qml6-module-perspicio-ui`. Testes: Qt Test e Qt D-Bus (vêm em `qt6-base-dev`); o teste do aviso usa `dbus-run-session` (pacote `dbus`) quando existe, senão se pula.
 
 ## Componentes de terceiros reaproveitados
 

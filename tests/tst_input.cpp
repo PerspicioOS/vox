@@ -4,6 +4,8 @@
 #include "core/terminalemulator.h"
 #include "ui/inputmapping.h"
 
+#include <QFileInfo>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -140,6 +142,109 @@ private slots:
         QVERIFY(isWordCharacter(U'.'));
         QVERIFY(!isWordCharacter(U' '));
         QVERIFY(!isWordCharacter(U'"'));
+    }
+
+    // ---------- Ctrl+C / Ctrl+V como no Windows (0.1.3) ----------
+    void windowsClipboardKeys_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<int>("mods");
+        QTest::addColumn<bool>("enabled");
+        QTest::addColumn<bool>("selection");
+        QTest::addColumn<bool>("altScreen");
+        QTest::addColumn<int>("expected");     // 0 nada (vai ao programa), 1 copiar, 2 colar
+        const int ctrl = int(Qt::ControlModifier);
+        const int ctrlShift = int(Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::newRow("Ctrl+C com seleção copia") << int(Qt::Key_C) << ctrl << true << true << false << 1;
+        QTest::newRow("Ctrl+C sem seleção interrompe") << int(Qt::Key_C) << ctrl << true << false << false << 0;
+        QTest::newRow("Ctrl+C com seleção no vim copia") << int(Qt::Key_C) << ctrl << true << true << true << 1;
+        QTest::newRow("Ctrl+V cola no shell") << int(Qt::Key_V) << ctrl << true << false << false << 2;
+        QTest::newRow("Ctrl+V com seleção também cola") << int(Qt::Key_V) << ctrl << true << true << false << 2;
+        QTest::newRow("Ctrl+V no vim/nano é do programa") << int(Qt::Key_V) << ctrl << true << false << true << 0;
+        QTest::newRow("desligado: Ctrl+C sempre interrompe") << int(Qt::Key_C) << ctrl << false << true << false << 0;
+        QTest::newRow("desligado: Ctrl+V é do programa") << int(Qt::Key_V) << ctrl << false << false << false << 0;
+        QTest::newRow("Ctrl+Shift+C fica com o atalho do Vox") << int(Qt::Key_C) << ctrlShift << true << true << false << 0;
+        QTest::newRow("Ctrl+Alt+C é do programa") << int(Qt::Key_C) << int(Qt::ControlModifier | Qt::AltModifier) << true << true << false << 0;
+        QTest::newRow("Ctrl+D nunca") << int(Qt::Key_D) << ctrl << true << true << false << 0;
+        QTest::newRow("C sem Ctrl") << int(Qt::Key_C) << 0 << true << true << false << 0;
+    }
+    void windowsClipboardKeys()
+    {
+        QFETCH(int, key);
+        QFETCH(int, mods);
+        QFETCH(bool, enabled);
+        QFETCH(bool, selection);
+        QFETCH(bool, altScreen);
+        QFETCH(int, expected);
+        const ClipboardKey r = windowsClipboardKey(key, Qt::KeyboardModifiers(mods), enabled, selection, altScreen);
+        QCOMPARE(int(r), expected);
+    }
+
+    // Ctrl+C sem seleção continua chegando ao programa como ETX (interromper)
+    void ctrlCWithoutSelectionStillInterrupts()
+    {
+        QCOMPARE(windowsClipboardKey(Qt::Key_C, Qt::ControlModifier, true, false, false), ClipboardKey::None);
+        QCOMPARE(bytesFor(Qt::Key_C, Qt::ControlModifier, QStringLiteral("\x03")), QByteArray("\x03"));
+    }
+
+    // ---------- Arrastar arquivos (0.1.3) ----------
+    void shellQuoting_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("simples") << "/home/ana/foto.png" << "/home/ana/foto.png";
+        QTest::newRow("acentos") << "/home/ana/Músicas/canção.mp3" << "/home/ana/Músicas/canção.mp3";
+        QTest::newRow("espaço") << "/home/ana/Meus Documentos" << "'/home/ana/Meus Documentos'";
+        QTest::newRow("aspa simples") << "/tmp/it's" << "'/tmp/it'\\''s'";
+        QTest::newRow("símbolos do shell") << "/tmp/a$(id)`x`;b&c|d" << "'/tmp/a$(id)`x`;b&c|d'";
+        QTest::newRow("asterisco e til") << "/tmp/*~" << "'/tmp/*~'";
+        QTest::newRow("começa com traço") << "-rf" << "'-rf'";
+        QTest::newRow("aspas duplas e barra invertida") << "/tmp/a\"b\\c" << "'/tmp/a\"b\\c'";
+        QTest::newRow("quebra de linha") << "/tmp/a\nb" << "";
+        QTest::newRow("ESC") << "/tmp/a\x1b[31m" << "";
+        QTest::newRow("tab") << "/tmp/a\tb" << "";
+        QTest::newRow("vazio") << "" << "";
+    }
+    void shellQuoting()
+    {
+        QFETCH(QString, path);
+        QFETCH(QString, expected);
+        QCOMPARE(shellQuote(path), expected);
+    }
+
+    // O que o shell realmente entende: o caminho entre aspas volta igual, sem executar nada
+    void shellQuotingRoundTripsThroughSh()
+    {
+        const QStringList paths = {QStringLiteral("/tmp/Meus Documentos"), QStringLiteral("/tmp/it's"),
+                                   QStringLiteral("/tmp/a$(touch /tmp/vox-pwned)b"), QStringLiteral("/tmp/`id`;x"),
+                                   QStringLiteral("/tmp/ç ã 日本")};
+        for (const QString &p : paths) {
+            QProcess sh;
+            sh.start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), QStringLiteral("printf %s ") + shellQuote(p)});
+            QVERIFY(sh.waitForFinished(5000));
+            QCOMPARE(QString::fromUtf8(sh.readAllStandardOutput()), p);
+        }
+        QVERIFY(!QFileInfo::exists(QStringLiteral("/tmp/vox-pwned")));
+    }
+
+    void dropTextFromFileManager()
+    {
+        int rejected = -1;
+        const QString t = dropText({QStringLiteral("file:///home/ana/Meus%20Documentos/"),
+                                    QStringLiteral("file:///home/ana/foto.png")}, &rejected);
+        QCOMPARE(t, QStringLiteral("'/home/ana/Meus Documentos' /home/ana/foto.png "));
+        QCOMPARE(rejected, 0);
+
+        QCOMPARE(dropText({QStringLiteral("https://perspicioos.github.io/a?b=1")}, &rejected),
+                 QStringLiteral("'https://perspicioos.github.io/a?b=1' "));
+
+        // Nome com quebra de linha: fica de fora e é contado
+        QCOMPARE(dropText({QStringLiteral("file:///tmp/a%0Ab"), QStringLiteral("file:///tmp/ok")}, &rejected),
+                 QStringLiteral("/tmp/ok "));
+        QCOMPARE(rejected, 1);
+        QCOMPARE(dropText({QStringLiteral("file:///tmp/a%0Ab")}, &rejected), QString());
+        QCOMPARE(rejected, 1);
+        QCOMPARE(dropText({}, &rejected), QString());
     }
 };
 
